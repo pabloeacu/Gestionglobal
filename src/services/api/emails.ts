@@ -617,6 +617,9 @@ export interface ReboteReciente {
   template_slug: string | null;
   estado: string;
   bounced_at: string | null;
+  /** COALESCE(bounced_at, enviado_at) — siempre no-nulo; se usa para el corte de
+   *  "nuevos" del banner (las quejas de spam llegan con bounced_at NULL). */
+  evento_at: string;
   error_msg: string | null;
   administracion_id: string | null;
   administracion_nombre: string | null;

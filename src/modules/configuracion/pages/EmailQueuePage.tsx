@@ -37,6 +37,7 @@ import {
   type ListEnviosFilters,
 } from '@/services/api/emails';
 import { humanizeError } from '@/lib/errors';
+import { clasificarCausaRebote } from '@/lib/rebotes';
 
 // DGG-274/E-GG-307 · 'en_goteo' = pendiente del carril marketing SES (goteo por diseño);
 // 'pendiente' pasa a ser SÓLO transaccional. 'cancelado' deja de contar como 'fallido'.
@@ -458,7 +459,15 @@ function DeliveryBadge({
   const m = map[estado];
   if (!m) return null;
   const Icon = m.icon;
-  const title = error ? `${m.label} · ${error.slice(0, 200)}` : m.label;
+  // Coherencia con el banner de rebotes del Inicio (§6-2bis-e): para rebote/queja
+  // sumamos la causa en español al tooltip (el DSN crudo queda detrás, como log).
+  const causa =
+    estado === 'bounced' || estado === 'complained'
+      ? clasificarCausaRebote(error, estado)
+      : null;
+  const title = [m.label, causa?.etiqueta, error ? error.slice(0, 200) : null]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <span
       className={cn(

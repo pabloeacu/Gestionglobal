@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MailX, ChevronRight, X, Ban } from 'lucide-react';
 import { listarRebotesRecientes, descartarEmail, type ReboteReciente } from '@/services/api/emails';
+import { clasificarCausaRebote } from '@/lib/rebotes';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useCardDismiss } from '@/hooks/useCardDismiss';
 import { useConfirm } from '@/components/common';
@@ -72,9 +73,11 @@ export function EmailsRebotadosWidget({ limit = 5 }: { limit?: number }) {
   // E-GG-158 · la X oculta el card hasta que aparezca un rebote NUEVO
   // (posterior al descarte). El gerente decide cuándo dejar de verlo.
   const { dismissedAt, dismiss } = useCardDismiss('gg.dismiss.rebotes');
-  const nuevos = items.filter(
-    (r) => (r.bounced_at ? Date.parse(r.bounced_at) : 0) > dismissedAt,
-  );
+  // Usamos evento_at (= COALESCE(bounced_at, enviado_at) en la RPC, siempre
+  // no-nulo) en vez de bounced_at: las quejas de spam ('complained') llegan con
+  // bounced_at NULL y, con el criterio viejo, quedaban silenciadas del banner
+  // para siempre (0 > dismissedAt = false). Hallazgo de la auditoría §6.
+  const nuevos = items.filter((r) => Date.parse(r.evento_at) > dismissedAt);
 
   if (loading || nuevos.length === 0) return null;
 
@@ -115,8 +118,10 @@ export function EmailsRebotadosWidget({ limit = 5 }: { limit?: number }) {
       </header>
 
       <ul className="divide-y divide-rose-200/60">
-        {visibles.map((r) => (
-          <li key={r.id} className="flex items-center gap-2 py-1">
+        {visibles.map((r) => {
+          const causa = clasificarCausaRebote(r.error_msg, r.estado);
+          return (
+          <li key={r.id} className="flex items-start gap-2 py-1">
             <Link
               to={r.administracion_id ? `/gerencia/clientes/${r.administracion_id}` : '/gerencia/configuracion/emails/cola'}
               title="Ir a la ficha para verificar o corregir el mail"
@@ -135,6 +140,18 @@ export function EmailsRebotadosWidget({ limit = 5 }: { limit?: number }) {
                   {r.to_email}
                   {r.asunto ? ` · ${r.asunto}` : ''}
                 </p>
+                <p className="mt-0.5 text-[11px] leading-snug text-rose-700/90">
+                  {r.estado === 'complained' ? (
+                    // El badge "QUEJA DE SPAM" de arriba ya cumple de etiqueta:
+                    // no la repetimos, sólo explicamos el fenómeno.
+                    <span className="text-brand-muted">{causa.probable}</span>
+                  ) : (
+                    <>
+                      <span className="font-semibold">{causa.etiqueta}</span>
+                      <span className="text-brand-muted"> · {causa.probable}</span>
+                    </>
+                  )}
+                </p>
               </div>
               <ChevronRight
                 size={16}
@@ -150,7 +167,8 @@ export function EmailsRebotadosWidget({ limit = 5 }: { limit?: number }) {
               <Ban size={12} /> Descartar
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
 
       <Link

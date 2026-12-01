@@ -1837,6 +1837,7 @@ export type Database = {
           provincia: string | null
           proximo_dni_ficticio: number
           razon_social: string
+          ses_envio_hora_inicio: number
           ses_pausado_at: string | null
           ses_pausado_motivo: string | null
           ses_pausado_reputacion: boolean
@@ -1896,6 +1897,7 @@ export type Database = {
           provincia?: string | null
           proximo_dni_ficticio?: number
           razon_social?: string
+          ses_envio_hora_inicio?: number
           ses_pausado_at?: string | null
           ses_pausado_motivo?: string | null
           ses_pausado_reputacion?: boolean
@@ -1955,6 +1957,7 @@ export type Database = {
           provincia?: string | null
           proximo_dni_ficticio?: number
           razon_social?: string
+          ses_envio_hora_inicio?: number
           ses_pausado_at?: string | null
           ses_pausado_motivo?: string | null
           ses_pausado_reputacion?: boolean
@@ -10918,6 +10921,7 @@ export type Database = {
           bounced_at: string
           error_msg: string
           estado: string
+          evento_at: string
           id: string
           template_slug: string
           to_email: string
