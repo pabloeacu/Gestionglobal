@@ -7388,3 +7388,40 @@ El fix original de E-GG-306 clasificó el carril transaccional por `prioridad <=
   - **Endurecimiento extra:** al re-crear la RPC (DROP+CREATE por cambio de `RETURNS TABLE`), Supabase re-otorgó EXECUTE a `anon` por default-privileges → se revocó explícito (`REVOKE … FROM PUBLIC, anon`); queda `authenticated, service_role` como antes.
 - **Verificado:** `tsc`/build limpios; RPC e2e como gerente (2 filas resuelven nombre+ficha, `evento_at` no-nulo); R16 (1 prototipo); EXPLAIN 107ms (<200ms); clasificador 14/14; prueba en vivo en el browser.
 - **Fecha / módulo:** 2026-11-30 · DGG-117 · `EmailsRebotadosWidget.tsx` + `src/lib/rebotes.ts` + `EmailQueuePage.tsx` + `emails.ts` · migs 0760 + 0761.
+
+## E-GG-324 (2026-12-01) — Renombre de proveedor no alcanzaba las líneas de caja de PAGO DE OBLIGACIÓN ('Pago · NOMBRE · …')
+- **Origen:** Pablo pidió "unificá la obligación para que sume al catálogo" (la caja ya tenía
+  "Agregar proveedor", la obligación no). Al implementarlo (mig 0762, `emitir_egreso` ahora
+  crea/reusa la fila de `proveedores_frecuentes` y linkea `proveedor_id`), la doble auditoría
+  §6 (3 agentes + e2e) destapó un bug PRE-EXISTENTE que el propio cambio volvía alcanzable.
+- **Síntoma:** al renombrar un proveedor desde la gestión (DGG-251), las líneas de caja de los
+  **pagos de obligación** quedaban con el NOMBRE VIEJO, y el preview "esto actualizará N
+  movimientos de caja" subcontaba (daba 0 para esos pagos). Incoherencia contable: la cuenta
+  corriente mostraba el proveedor renombrado en la obligación pero el nombre viejo en el pago.
+- **Causa raíz:** `registrar_pago_egreso` (mig 0685) escribe la descripción del movimiento como
+  `'Pago · ' || proveedor_nombre || ' · ' || concepto`, pero el matcher de caja de las RPC de
+  gestión (mig 0692: `renombrar`/`uso`/`eliminar`) sólo conocía el formato de la caja manual
+  DGG-120 (`descripcion = NOMBRE` ó `NOMBRE - …`). Nunca matcheaba `'Pago · NOMBRE · …'`.
+  Pre-existente para los 43 proveedores del catálogo (renombrar ARCA tampoco tocaba sus pagos),
+  pero 0762 lo vuelve alcanzable para CUALQUIER proveedor tipeado en una obligación (antes no
+  estaban en el catálogo → no renombrables).
+- **Fix (mig 0763):** `renombrar` agrega un segundo UPDATE para el formato `'Pago · OLD · …'`
+  (disjunto del primero por el prefijo `'Pago · '`; el delimitador `' · '` evita colisión de
+  prefijos tipo 'ARCA' vs 'ARCA SA'); `uso`/`eliminar` suman ese formato al conteo. El pago
+  EN EL ACTO usa descripción fija `'Pago en emisión'` (sin nombre) → genérico, se deja intacto
+  a propósito y no se cuenta. `uso.caja` queda alineado EXACTO con lo que `renombrar` reescribe
+  (el preview no miente). Firmas idénticas → sin overload (R16).
+- **Extra del mismo chunk (0762):** (a) normalización de whitespace alineada al `.trim()` de JS
+  del front — `btrim(x, E' \t\n\r ')` — para que el mismo nombre pegado con NBSP en caja vs
+  obligación caiga en la MISMA fila del índice único (§6 C#3, evita catálogos divergentes);
+  (b) nota de diseño corregida: NO es "paridad exacta" con la caja — la obligación cataloga
+  TODO texto tipeado (más agresivo, es lo pedido), la caja es alta explícita por botón.
+- **Prevención:** cuando una RPC nueva escribe un dato denormalizado con un FORMATO distinto al
+  existente (acá la descripción de caja), enumerar TODOS los lectores/reescritores de ese dato
+  (§6-2bis-a fan-out) y verificar que cada formato esté cubierto. El bug vivía en el reescritor
+  pre-existente que sólo conocía un formato.
+- **Verificado:** e2e en BD (BEGIN/ROLLBACK) — alta nueva crea+linkea, dedup case/trim, reusa
+  existente sin duplicar, catálogo +1 exacto, cero residuo; renombre reescribe `'Pago · …'` y
+  cuenta en `uso.caja`; pago en-acto `'Pago en emisión'` queda intacto; R16 (1 firma c/u, 0
+  overloads globales); build limpio; prueba en vivo en el browser.
+- **Fecha / módulo:** 2026-12-01 · DGG-251 · `emitir_egreso` + `proveedor_frecuente_renombrar`/`_uso`/`_eliminar` · migs 0762 + 0763.
