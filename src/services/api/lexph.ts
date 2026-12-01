@@ -325,8 +325,9 @@ export interface LexphSuscriptorItem {
   origen: string | null;
   created_at: string;
   confirmed_at: string | null;
-  last_email_at: string | null;
   baja_at: string | null;
+  // last_email_at (cooldown del opt-in) se removió del SELECT: ya no se muestra;
+  // "último envío" real se calcula aparte vía getUltimoEnvioNewsletter (E-GG-327).
 }
 export async function listSuscriptores(): Promise<ApiResponse<LexphSuscriptorItem[]>> {
   try {
@@ -341,7 +342,7 @@ export async function listSuscriptores(): Promise<ApiResponse<LexphSuscriptorIte
     for (let from = 0; from <= MAX; from += PAGE) {
       const { data, error } = await supabase
         .from('lexph_suscriptores')
-        .select('id,email,estado,origen,created_at,confirmed_at,last_email_at,baja_at')
+        .select('id,email,estado,origen,created_at,confirmed_at,baja_at')
         .order('created_at', { ascending: false })
         .order('id', { ascending: true })
         .range(from, from + PAGE - 1);
@@ -406,6 +407,30 @@ export async function getSuscriptoresSuprimidos(): Promise<ApiResponse<LexphSupr
     const { data, error } = await supabase.rpc('lexph_suscriptores_suprimidos');
     if (error) throw error;
     return ok((data ?? []) as unknown as LexphSuprimido[]);
+  } catch (e) {
+    const err = toApiError(e);
+    return fail(err.code, err.message, err.details);
+  }
+}
+
+// E-GG-327 · "Último envío" REAL del panel: última EDICIÓN del newsletter que le
+// llegó a cada casilla (max enviado_at de sent_emails con template_slug
+// lexph-newsletter%, EXCLUYENDO los previews %-preview que van sólo a Pablo),
+// cruzado por email_norm. NO usamos lexph_suscriptores.last_email_at para esto:
+// ese campo es sólo el cooldown del opt-in y queda NULL para quien no re-pidió la
+// confirmación (13.137/13.146 filas), así que mostraba "—" (nunca contactado)
+// para ~11.8k suscriptores que SÍ recibieron ediciones.
+// RPC de sólo lectura, staff-gated (mig 0767). Se trae on-demand al exportar el
+// CSV (único consumidor), no en cada carga, para no sumar ~12k filas al mount.
+export interface LexphUltimoEnvio {
+  email_norm: string;
+  ultimo_envio_at: string;
+}
+export async function getUltimoEnvioNewsletter(): Promise<ApiResponse<LexphUltimoEnvio[]>> {
+  try {
+    const { data, error } = await supabase.rpc('lexph_ultimo_envio_newsletter');
+    if (error) throw error;
+    return ok((data ?? []) as unknown as LexphUltimoEnvio[]);
   } catch (e) {
     const err = toApiError(e);
     return fail(err.code, err.message, err.details);

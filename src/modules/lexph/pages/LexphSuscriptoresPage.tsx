@@ -22,6 +22,7 @@ import { downloadBlob } from '@/modules/reportes/lib/_helpers';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import {
   listSuscriptores, bajaSuscriptorLexph, reactivarSuscriptorLexph, getSuscriptoresSuprimidos,
+  getUltimoEnvioNewsletter,
   type LexphSuscriptorItem, type LexphSuprimido,
 } from '@/services/api/lexph';
 
@@ -42,7 +43,10 @@ const MOTIVO_LABEL: Record<string, string> = {
   manual: 'baja manual',
 };
 
-// Normaliza igual que email_norm (lower(btrim)) para cruzar con la supresión.
+// Normaliza email para cruzar con supresión y con "último envío (newsletter)".
+// Equivale a la normalización SQL lower(btrim(...)) para direcciones reales (sólo
+// difieren en caso / espacios comunes); JS .trim() recorta además whitespace
+// exótico (tab/NBSP/BOM), caso que no se da en un email entregable.
 const normEmail = (e: string) => e.trim().toLowerCase();
 
 function fmtFecha(iso: string | null): string {
@@ -73,6 +77,7 @@ export function LexphSuscriptoresPage() {
   const confirmar = useConfirm();
   const [bajaId, setBajaId] = useState<string | null>(null);
   const [reactId, setReactId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const [items, setItems] = useState<LexphSuscriptorItem[]>([]);
   // DGG-257 (display E-GG-281) · overlay de supresión GLOBAL (por cualquier vía),
@@ -83,8 +88,11 @@ export function LexphSuscriptoresPage() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
 
-  // DGG-267: con ~13k suscriptores, evitar re-fetchear todo el universo por cada update de
-  // last_email_at durante los envíos (realtime). Throttle de 30s para el refresh por realtime.
+  // DGG-267 / E-GG-327: con ~13k suscriptores, cada evento realtime sobre
+  // lexph_suscriptores (altas, bajas/reactivaciones, confirmaciones, cooldown de
+  // re-opt-in) re-fetchearía TODO el universo. Throttle de 30s para amortiguar
+  // ráfagas (p. ej. una baja masiva). (Antes este comentario atribuía la churn a
+  // last_email_at durante los envíos: falso — el broadcast NO toca esa columna.)
   const lastRtRef = useRef(0);
 
   async function refresh() {
@@ -164,8 +172,8 @@ export function LexphSuscriptoresPage() {
   }, []);
 
   useRealtimeRefresh(['lexph_suscriptores'], () => {
-    // Throttle: durante una ventana de envío last_email_at cambia ~1/min sobre 13k filas;
-    // sin esto se re-fetchearía todo el universo en cada evento.
+    // Throttle: una operación en lote (p. ej. baja masiva) puede disparar muchos
+    // eventos; sin esto se re-fetchearía todo el universo (13k filas) en cada uno.
     if (Date.now() - lastRtRef.current < 30_000) return;
     void refresh();
   });
@@ -225,24 +233,45 @@ export function LexphSuscriptoresPage() {
     { key: 'baja', label: `Bajas · ${kpis.bajas}` },
   ];
 
-  function exportarCsv() {
+  async function exportarCsv() {
     if (filtrados.length === 0) {
       toast.error('No hay suscriptores para exportar');
       return;
     }
-    const csv = rowsToCsv(filtrados, [
-      { key: 'email', label: 'Email' },
-      { key: 'estado', label: 'Estado' },
-      { key: 'estado', label: 'Entrega', format: (r) => (suprMap.has(normEmail(r.email)) ? 'no recibe (suprimido)' : r.estado === 'baja' ? 'baja' : 'ok') },
-      { key: 'origen', label: 'Origen', format: (r) => origenLabel(r.origen) },
-      { key: 'created_at', label: 'Alta', format: (r) => fmtFecha(r.created_at) },
-      { key: 'confirmed_at', label: 'Confirmado', format: (r) => fmtFecha(r.confirmed_at) },
-      { key: 'last_email_at', label: 'Último envío', format: (r) => fmtFecha(r.last_email_at) },
-      { key: 'baja_at', label: 'Baja', format: (r) => fmtFecha(r.baja_at) },
-    ]);
-    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
-    downloadBlob(blob, `lexph-suscriptores-${hoyISO()}.csv`);
-    toast.success('CSV exportado');
+    setExporting(true);
+    try {
+      // E-GG-327 · "Último envío" REAL = última edición del newsletter que le llegó
+      // a la casilla (sent_emails, excluye previews %-preview), cruzada por email_norm.
+      // Se trae SÓLO acá (no en cada carga del panel). Si falla, degradamos la columna
+      // a "—" con aviso, sin abortar el resto del CSV (como el overlay de supresión).
+      const resEnvio = await getUltimoEnvioNewsletter();
+      const envioMap = new Map<string, string>();
+      if (resEnvio.ok) {
+        for (const e of resEnvio.data) envioMap.set(e.email_norm, e.ultimo_envio_at);
+      } else {
+        toast.warning('No pudimos calcular "Último envío"', {
+          description: 'El CSV sale igual, con esa columna en "—".',
+        });
+      }
+      const csv = rowsToCsv(filtrados, [
+        { key: 'email', label: 'Email' },
+        { key: 'estado', label: 'Estado' },
+        { key: 'entrega', label: 'Entrega', format: (r) => (suprMap.has(normEmail(r.email)) ? 'no recibe (suprimido)' : r.estado === 'baja' ? 'baja' : 'ok') },
+        { key: 'origen', label: 'Origen', format: (r) => origenLabel(r.origen) },
+        { key: 'created_at', label: 'Alta', format: (r) => fmtFecha(r.created_at) },
+        { key: 'confirmed_at', label: 'Confirmado', format: (r) => fmtFecha(r.confirmed_at) },
+        { key: 'ultimo_envio', label: 'Último envío (newsletter)', format: (r) => fmtFecha(envioMap.get(normEmail(r.email)) ?? null) },
+        { key: 'baja_at', label: 'Baja', format: (r) => fmtFecha(r.baja_at) },
+      ]);
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+      downloadBlob(blob, `lexph-suscriptores-${hoyISO()}.csv`);
+      toast.success('CSV exportado');
+    } catch (e) {
+      console.error('[lexph] exportarCsv', e);
+      toast.error('No se pudo exportar el CSV');
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -264,8 +293,9 @@ export function LexphSuscriptoresPage() {
             <Button variant="ghost" onClick={() => navigate('/gerencia/contenidos')}>
               <ArrowLeft size={15} /> Contenidos
             </Button>
-            <Button variant="ghost" onClick={exportarCsv}>
-              <Download size={15} /> Exportar CSV
+            <Button variant="ghost" onClick={() => void exportarCsv()} disabled={exporting}>
+              {exporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+              {exporting ? 'Exportando…' : 'Exportar CSV'}
             </Button>
           </div>
         </div>
