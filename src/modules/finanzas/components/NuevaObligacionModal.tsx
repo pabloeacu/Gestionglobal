@@ -10,6 +10,7 @@ import {
 } from '@/services/api/finanzas';
 import { listPartnersActivos, type PartnerOpcion } from '@/services/api/partners';
 import { emitirEgreso } from '@/services/api/egresos';
+import { ProveedorFrecuenteCombobox } from './ProveedorFrecuenteCombobox';
 
 // DGG-249 chunk 3 · Alta de una OBLIGACIÓN de egreso (pasivo de GG), con pago
 // opcional en el mismo acto (total/parcial) o dejándola impaga. Espejo del alta
@@ -22,7 +23,7 @@ interface Props {
 }
 
 export function NuevaObligacionModal({ onClose, onCreated }: Props) {
-  const [proveedor, setProveedor] = useState('');
+  const [provSel, setProvSel] = useState<ProveedorFrecuenteRow | null>(null);
   const [concepto, setConcepto] = useState('');
   const [total, setTotal] = useState('');
   const [fecha, setFecha] = useState(hoyISO());
@@ -72,7 +73,7 @@ export function NuevaObligacionModal({ onClose, onCreated }: Props) {
 
   async function onSubmit() {
     const m = Number(total.replace(',', '.'));
-    if (!proveedor.trim()) { toast.error('Falta el proveedor / acreedor'); return; }
+    if (!provSel) { toast.error('Falta el proveedor / acreedor'); return; }
     if (!concepto.trim()) { toast.error('Falta el concepto'); return; }
     if (!m || m <= 0) { toast.error('Total inválido'); return; }
     if (!fecha) { toast.error('Falta la fecha'); return; }
@@ -94,7 +95,8 @@ export function NuevaObligacionModal({ onClose, onCreated }: Props) {
 
     setCreating(true);
     const res = await emitirEgreso({
-      proveedorNombre: proveedor.trim(),
+      proveedorNombre: provSel.nombre.trim(),
+      proveedorId: provSel.id,
       concepto: concepto.trim(),
       total: m,
       fecha,
@@ -150,16 +152,14 @@ export function NuevaObligacionModal({ onClose, onCreated }: Props) {
       }
     >
       <div className="space-y-3">
-        <Field label="Proveedor / acreedor" required hint="A quién le debemos (docente, proveedor…).">
-          <Input
-            value={proveedor}
-            onChange={(e) => setProveedor(e.target.value)}
-            placeholder="Ej. Juan Pérez (docente)"
-            list="obligacion-proveedores"
+        <Field label="Proveedor / acreedor" required hint="A quién le debemos (docente, proveedor…). Si no está en la lista, escribilo y tocá «Agregar».">
+          <ProveedorFrecuenteCombobox
+            value={provSel}
+            onChange={setProvSel}
+            proveedores={proveedores}
+            onCreated={(p) => setProveedores((prev) => (prev.some((x) => x.id === p.id) ? prev : [...prev, p].sort((a, b) => a.nombre.localeCompare(b.nombre))))}
+            placeholder="Buscar o elegir proveedor…"
           />
-          <datalist id="obligacion-proveedores">
-            {proveedores.map((p) => <option key={p.id} value={p.nombre} />)}
-          </datalist>
         </Field>
 
         <Field label="Concepto" required>

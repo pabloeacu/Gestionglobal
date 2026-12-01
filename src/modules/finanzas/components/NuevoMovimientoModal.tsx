@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { History, Paperclip, Plus, X } from 'lucide-react';
+import { History, Paperclip, X } from 'lucide-react';
 import { Button, Field, Input, Modal, Select, Textarea } from '@/components/common';
 import { toast } from '@/lib/toast';
-import { foldText } from '@/lib/searchText';
 import { hoyISO } from '@/lib/dates';
 import {
   crearMovimientoManual, subirAdjuntoMovimiento, listCategoriasFinanzas, buscarAdministraciones,
-  listProveedoresFrecuentes, crearProveedorFrecuente, ultimosEgresosDeProveedor,
+  listProveedoresFrecuentes, ultimosEgresosDeProveedor,
   type CajaConSaldoRow, type CategoriaFinanzaRow, type ProveedorFrecuenteRow,
   type UltimoEgresoProveedor,
 } from '@/services/api/finanzas';
+import { ProveedorFrecuenteCombobox } from './ProveedorFrecuenteCombobox';
 import { formatMoneyExact } from './MoneySup';
 import { listPartnersActivos, type PartnerOpcion } from '@/services/api/partners';
 import { cn } from '@/lib/cn';
@@ -59,9 +59,6 @@ export function NuevoMovimientoModal({ cajas, onClose, onCreated }: Props) {
   // nombre se concatena al inicio de la descripción al guardar. Nada contable.
   const [proveedores, setProveedores] = useState<ProveedorFrecuenteRow[]>([]);
   const [provSel, setProvSel] = useState<ProveedorFrecuenteRow | null>(null);
-  const [provSearch, setProvSearch] = useState('');
-  const [provOpen, setProvOpen] = useState(false);
-  const [provCreating, setProvCreating] = useState(false);
   // JL-W8-3 · ingreso bancario de origen desconocido: entra a la caja como
   // "pendiente de identificar" (suma al saldo, no toca cta.cte de ningún
   // cliente) hasta que la gerencia lo reconozca.
@@ -96,8 +93,6 @@ export function NuevoMovimientoModal({ cajas, onClose, onCreated }: Props) {
     // seleccionado (concatenaría en un ingreso sin que se vea).
     if (tipo !== 'egreso') {
       setProvSel(null);
-      setProvSearch('');
-      setProvOpen(false);
     }
   }, [tipo]);
 
@@ -125,13 +120,6 @@ export function NuevoMovimientoModal({ cajas, onClose, onCreated }: Props) {
   }, [adminSearch, adminId]);
 
   const categoriasFiltradas = categorias.filter((c) => c.tipo === tipo || c.tipo === 'ambos');
-
-  const provFiltrados = provSearch.trim()
-    ? proveedores.filter((p) => foldText(p.nombre).includes(foldText(provSearch)))
-    : proveedores;
-  const provMatchExacto = proveedores.some(
-    (p) => foldText(p.nombre) === foldText(provSearch),
-  );
 
   // DGG-130 · abre el mini-modal y trae los últimos 5 egresos del proveedor
   // (y de la categoría, si ya hay una elegida — el filtro fino es de Pablo).
@@ -175,26 +163,6 @@ export function NuevoMovimientoModal({ cajas, onClose, onCreated }: Props) {
       setCategoriaId(row.categoria_id);
     }
     setUltimosOpen(false);
-  }
-
-  async function onAgregarProveedor() {
-    const nombre = provSearch.trim();
-    if (!nombre || provCreating) return;
-    setProvCreating(true);
-    const r = await crearProveedorFrecuente(nombre);
-    setProvCreating(false);
-    if (!r.ok) {
-      toast.error('No pudimos agregar el proveedor', { description: humanizeError(r.error) });
-      return;
-    }
-    setProveedores((prev) =>
-      prev.some((p) => p.id === r.data.id)
-        ? prev
-        : [...prev, r.data].sort((a, b) => a.nombre.localeCompare(b.nombre)),
-    );
-    setProvSel(r.data);
-    setProvSearch('');
-    setProvOpen(false);
   }
 
   async function onSubmit() {
@@ -360,60 +328,12 @@ export function NuevoMovimientoModal({ cajas, onClose, onCreated }: Props) {
             label="Proveedor frecuente (opcional)"
             hint="Se agrega al inicio de la descripción, ej. «ARCA - Pago de monotributo»."
           >
-            {provSel ? (
-              <div className="flex items-center gap-2 rounded-lg border border-brand-cyan/30 bg-brand-cyan/5 p-2 text-sm">
-                <span className="flex-1 text-brand-ink">{provSel.nombre}</span>
-                <button
-                  type="button"
-                  onClick={() => { setProvSel(null); setProvSearch(''); }}
-                  className="text-xs text-brand-muted hover:text-brand-ink"
-                >
-                  Quitar
-                </button>
-              </div>
-            ) : (
-              <div className="relative">
-                <Input
-                  value={provSearch}
-                  onChange={(e) => { setProvSearch(e.target.value); setProvOpen(true); }}
-                  onFocus={() => setProvOpen(true)}
-                  onBlur={() => setTimeout(() => setProvOpen(false), 150)}
-                  placeholder="Buscar o elegir proveedor…"
-                />
-                {provOpen && (
-                  <ul className="absolute z-20 mt-1 max-h-44 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-                    {provFiltrados.map((p) => (
-                      <li key={p.id}>
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => { setProvSel(p); setProvSearch(''); setProvOpen(false); }}
-                          className="block w-full px-3 py-1.5 text-left text-sm hover:bg-slate-50"
-                        >
-                          {p.nombre}
-                        </button>
-                      </li>
-                    ))}
-                    {provFiltrados.length === 0 && !provSearch.trim() && (
-                      <li className="px-3 py-1.5 text-sm text-brand-muted">Sin proveedores cargados</li>
-                    )}
-                    {provSearch.trim() !== '' && !provMatchExacto && (
-                      <li className="border-t border-slate-100">
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => void onAgregarProveedor()}
-                          disabled={provCreating}
-                          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-sm font-medium text-brand-cyan hover:bg-brand-cyan/5 disabled:opacity-50"
-                        >
-                          <Plus size={13} /> Agregar «{provSearch.trim()}»
-                        </button>
-                      </li>
-                    )}
-                  </ul>
-                )}
-              </div>
-            )}
+            <ProveedorFrecuenteCombobox
+              value={provSel}
+              onChange={setProvSel}
+              proveedores={proveedores}
+              onCreated={(p) => setProveedores((prev) => (prev.some((x) => x.id === p.id) ? prev : [...prev, p].sort((a, b) => a.nombre.localeCompare(b.nombre))))}
+            />
           </Field>
         )}
 

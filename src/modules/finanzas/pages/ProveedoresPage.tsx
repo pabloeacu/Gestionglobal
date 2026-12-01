@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pencil, Trash2, Power, Search } from 'lucide-react';
-import { Input, useConfirm, usePrompt } from '@/components/common';
+import { Pencil, Trash2, Power, Search, Plus } from 'lucide-react';
+import { Button, Input, useConfirm, usePrompt } from '@/components/common';
 import { toast } from '@/lib/toast';
 import { humanizeError } from '@/lib/errors';
 import { cn } from '@/lib/cn';
 import {
   listProveedoresFrecuentesAll,
+  crearProveedorFrecuente,
   proveedorFrecuenteUso,
   renombrarProveedorFrecuente,
   setProveedorFrecuenteActivo,
@@ -46,6 +47,35 @@ export function ProveedoresPage() {
     total: items.length,
     activos: items.filter((p) => p.activo).length,
   }), [items]);
+
+  async function onNuevo() {
+    const nombre = await prompt({
+      title: 'Nuevo proveedor frecuente',
+      message: 'Nombre del proveedor/acreedor para el catálogo (autocompleta al cargar egresos y obligaciones).',
+      confirmLabel: 'Agregar',
+    });
+    if (nombre === null) return;
+    const limpio = nombre.trim();
+    if (!limpio) return;
+    // §6: no duplicar — el catálogo deduplica case/trim-insensitive (índice único).
+    // Si ya existe (activo o no), lo avisamos y filtramos la lista en vez de crear otro.
+    const existe = items.find((p) => p.nombre.trim().toLowerCase() === limpio.toLowerCase());
+    if (existe) {
+      toast.error(
+        existe.activo
+          ? `«${existe.nombre}» ya está en el catálogo`
+          : `«${existe.nombre}» ya existe pero está desactivado — activalo desde la lista`,
+      );
+      setQ(limpio);
+      return;
+    }
+    setBusy('__nuevo__');
+    const r = await crearProveedorFrecuente(limpio);
+    setBusy(null);
+    if (!r.ok) { toast.error('No se pudo agregar', { description: humanizeError(r.error) }); return; }
+    toast.success(`«${r.data.nombre}» agregado`);
+    void load();
+  }
 
   async function onEditar(p: ProveedorFrecuenteFullRow) {
     const nuevo = await prompt({
@@ -131,7 +161,12 @@ export function ProveedoresPage() {
           <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-brand-muted" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar proveedor…" className="pl-8" />
         </div>
-        <span className="whitespace-nowrap text-xs text-brand-muted">{stats.activos} activos · {stats.total} en total</span>
+        <div className="flex items-center gap-3">
+          <span className="whitespace-nowrap text-xs text-brand-muted">{stats.activos} activos · {stats.total} en total</span>
+          <Button variant="primary" onClick={() => void onNuevo()} loading={busy === '__nuevo__'} className="whitespace-nowrap">
+            <Plus size={16} /> Nuevo proveedor
+          </Button>
+        </div>
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-200">
