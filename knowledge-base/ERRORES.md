@@ -7425,3 +7425,29 @@ El fix original de E-GG-306 clasificó el carril transaccional por `prioridad <=
   cuenta en `uso.caja`; pago en-acto `'Pago en emisión'` queda intacto; R16 (1 firma c/u, 0
   overloads globales); build limpio; prueba en vivo en el browser.
 - **Fecha / módulo:** 2026-12-01 · DGG-251 · `emitir_egreso` + `proveedor_frecuente_renombrar`/`_uso`/`_eliminar` · migs 0762 + 0763.
+
+## E-GG-325 · El aviso "falta la encuesta" mandaba campanita+push pero NO el mail
+- **Síntoma:** al disparar el empujón one-time (DGG-277) a los 4 alumnos trabados en la
+  encuesta, se crearon 4 campanitas + 4 push pero **0 mails** encolados — y los 4 tenían
+  email real válido (no `@padron.invalid`, no suprimidos).
+- **Causa raíz:** `public.encolar_email` llama `private.assert_administracion_access(p_admin)`
+  cuando `p_administracion_id` **no es NULL** (tenancy guard, R12), que hace `RAISE` si el
+  contexto actual no tiene acceso a esa administración. La función de aviso
+  (`matricula_avisar_encuesta_pendiente`) pasaba `v_mat.administracion_id` (espejo del mail de
+  matriculación 0739). Pero ESTE aviso se dispara desde contextos SIN ese acceso: el backfill
+  (rol privilegiado del MCP), un cron de recompute de asistencia (sin JWT), o incluso el propio
+  alumno al cumplir una condición. El `RAISE` caía en el `EXCEPTION WHEN OTHERS` del wrapper →
+  WARNING y el mail NO se encolaba (campanita+push, que no tocan tenancy, sí salían). El e2e
+  inicial no lo cazó porque la matrícula sintética tenía `administracion_id=NULL` (saltea el
+  assert) → mail=1 falso-OK. Lo destapó el backfill real (matrículas con admin real) → mail=0.
+- **Fix (mig 0765):** el mail del alumno NO necesita metadata de tenancy → se pasa
+  `administracion_id = NULL` a `encolar_email` (igual sale por la casilla `cursos`). Re-encolados
+  los 4 mails faltantes (campanita+push ya estaban → sin duplicar). 2 CABA = copy "habilita la
+  emisión", 2 PBA = copy "descargar".
+- **Prevención:** al reusar `encolar_email`/RPCs con tenancy guard desde un trigger/cron/backfill
+  (contexto sin JWT de gerente ni del dueño de la administración), pasar `administracion_id=NULL`
+  salvo que el contexto garantice el acceso. Y en el e2e de un mail, ejercitar SIEMPRE con una
+  entidad que tenga `administracion_id` real, no NULL — el NULL saltea el assert y da falso-OK.
+- **Verificado:** e2e con admin NO-NULL (BEGIN/RAISE rollback) → `mail_encolado=1`; 4 mails
+  reales en cola con el copy auto/gestión correcto (1 ya `sent`).
+- **Fecha / módulo:** 2026-12-02 · DGG-277 · `matricula_avisar_encuesta_pendiente` · mig 0765.
