@@ -20,10 +20,11 @@
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { GraduationCap, ChevronRight, X } from 'lucide-react';
+import { GraduationCap, ChevronRight } from 'lucide-react';
 import { fetchListoParaCerrar, type ListoParaCerrarRow } from '@/services/api/dashboard';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useCardDismiss } from '@/hooks/useCardDismiss';
+import { PremiumBanner } from '@/modules/portal/components/premiumBanner';
 
 export function ListoParaCerrarWidget({ limit = 6 }: { limit?: number }) {
   const [items, setItems] = useState<ListoParaCerrarRow[]>([]);
@@ -59,62 +60,51 @@ export function ListoParaCerrarWidget({ limit = 6 }: { limit?: number }) {
   const visibles = nuevos.slice(0, limit);
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border-2 border-brand-cyan/40 bg-gradient-to-br from-brand-cyan/10 via-white to-brand-cyan/5 p-5 shadow-md animate-fade-in">
-      <button
-        type="button"
-        onClick={dismiss}
-        title="Ocultar hasta que haya un nuevo alumno listo para cerrar"
-        className="absolute right-3 top-3 z-10 rounded-full p-1.5 text-brand-muted transition hover:bg-white hover:text-brand-ink"
-      >
-        <X size={16} />
-      </button>
-      <header data-gg-plain className="mb-3 flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-cyan/15 text-brand-cyan">
-          <GraduationCap size={18} />
-        </span>
-        <div className="min-w-0">
-          <p className="kicker text-brand-cyan">Cursos · listos para cerrar</p>
-          <h3 className="font-display text-lg font-bold text-brand-ink">
-            <span key={total} className="inline-block animate-fade-in tabular">
-              {total}
-            </span>{' '}
-            {total === 1 ? 'alumno listo para cerrar' : 'alumnos listos para cerrar'}
-          </h3>
-          <p className="mt-0.5 text-xs text-brand-muted">
-            Terminaron el curso y su plazo de gracia finalizó. Cerrá el trámite y programá el próximo
-            vencimiento desde el detalle.
-          </p>
-        </div>
-      </header>
-
-      <ul className="divide-y divide-brand-cyan/15">
+    <PremiumBanner
+      tone="logro"
+      icon={<GraduationCap size={20} />}
+      kicker="Cursos · listos para cerrar"
+      ariaLabel="Cursos listos para cerrar"
+      title={
+        <>
+          <span key={total} className="tabular-nums">{total}</span>{' '}
+          {total === 1 ? 'alumno listo para cerrar' : 'alumnos listos para cerrar'}
+        </>
+      }
+      onDismiss={dismiss}
+      dismissLabel="Ocultar hasta que haya un nuevo alumno listo para cerrar"
+    >
+      <p className="text-white/80">
+        Terminaron el curso y su plazo de gracia finalizó. Cerrá el trámite y programá el próximo
+        vencimiento desde el detalle.
+      </p>
+      <ul className="mt-3 space-y-1.5">
         {visibles.map((i) => (
-          <li key={i.matricula_id}>
+          <li key={i.matricula_id} className="flex items-start gap-2 gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10">
             <Link
               to={`/gerencia/trackings/${i.tramite_id}`}
-              className="group flex items-center justify-between gap-3 rounded px-1 py-2.5 transition hover:bg-white"
+              className="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded px-1 py-1 transition hover:bg-white/10"
             >
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-brand-ink">{i.cliente_nombre}</p>
-                <p className="truncate text-xs text-brand-muted">
+                <p className="truncate text-sm font-medium text-white">{i.cliente_nombre}</p>
+                <p className="truncate text-xs text-white/60">
                   {i.curso_titulo ?? 'Curso'}
                   {i.matricula_estado === 'vencida' ? ' · plazo de gracia finalizado' : ''}
                 </p>
               </div>
               <ChevronRight
                 size={16}
-                className="shrink-0 text-brand-muted transition group-hover:translate-x-0.5 group-hover:text-brand-cyan"
+                className="shrink-0 text-white/50 transition group-hover:translate-x-0.5 group-hover:text-white"
               />
             </Link>
           </li>
         ))}
       </ul>
-
       {total > visibles.length && (
-        <p className="mt-3 text-xs font-medium text-brand-cyan">
+        <p className="mt-3 text-xs font-medium text-white/60">
           y {total - visibles.length} más…
         </p>
       )}
-    </section>
+    </PremiumBanner>
   );
 }

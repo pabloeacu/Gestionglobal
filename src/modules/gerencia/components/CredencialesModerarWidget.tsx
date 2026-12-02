@@ -13,12 +13,13 @@
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { KeyRound, ChevronRight } from 'lucide-react';
+import { KeyRound, ChevronRight, ArrowRight } from 'lucide-react';
 import {
   fetchCredencialModeracionPendientes,
   type CredencialModeracionPendiente,
 } from '@/services/api/ddjj';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 
 export function CredencialesModerarWidget({ limit = 5 }: { limit?: number }) {
   const [creds, setCreds] = useState<CredencialModeracionPendiente[]>([]);
@@ -51,40 +52,45 @@ export function CredencialesModerarWidget({ limit = 5 }: { limit?: number }) {
   const visibles = creds.slice(0, limit);
 
   return (
-    <section
-      className="relative overflow-hidden rounded-2xl border-2 border-brand-cyan-pale/70 bg-gradient-to-br from-brand-cyan-pale/30 via-white to-brand-cyan-pale/20 p-5 shadow-md animate-fade-in"
+    <PremiumBanner
+      tone="ddjj"
+      icon={<KeyRound size={20} />}
+      kicker="Portales de DDJJ · pendiente"
+      ariaLabel="Credenciales de portales DDJJ pendientes de moderar"
+      title={
+        <>
+          <span className="tabular-nums">{total}</span>{' '}
+          {total === 1 ? 'credencial para revisar' : 'credenciales para revisar'}
+        </>
+      }
+      actions={
+        <Link to="/gerencia/moderacion" className={premiumCtaClass('ddjj')}>
+          Ir a Moderación{total > visibles.length ? ` (${total})` : ''}
+          <ArrowRight size={14} />
+        </Link>
+      }
     >
-      <header data-gg-plain className="mb-3 flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-cyan-pale/60 text-brand-cyan">
-          <KeyRound size={18} />
-        </span>
-        <div className="min-w-0">
-          <p className="kicker text-brand-cyan">Portales de DDJJ · pendiente</p>
-          <h3 className="font-display text-lg font-bold text-brand-ink">
-            <span className="tabular">{total}</span>{' '}
-            {total === 1 ? 'credencial para revisar' : 'credenciales para revisar'}
-          </h3>
-          <p className="mt-0.5 text-xs text-brand-muted">
-            La gestoría informó accesos de portales. Revisalos y publicá lo que ve el cliente.
-          </p>
-        </div>
-      </header>
-
-      <ul className="divide-y divide-brand-cyan-pale/50">
+      <p className="text-white/80">
+        La gestoría informó accesos de portales. Revisalos y publicá lo que ve el cliente.
+      </p>
+      <ul className="mt-3 space-y-1.5">
         {visibles.map((c) => (
-          <li key={`cred:${c.administracionId}:${c.plataforma}`}>
+          <li
+            key={`cred:${c.administracionId}:${c.plataforma}`}
+            className="flex items-start gap-2 gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10"
+          >
             <Link
               to="/gerencia/moderacion"
-              className="group flex items-center justify-between gap-3 rounded px-1 py-2.5 transition hover:bg-white"
+              className="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded px-1 py-1 transition hover:bg-white/10"
             >
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-brand-ink">
+                <p className="truncate text-sm font-medium text-white">
                   {c.adminNombre ?? 'Cliente'}
-                  <span className="text-brand-muted">
+                  <span className="text-white/60">
                     {' '}· Credenciales {c.plataforma === 'ddjj' ? 'DDJJ' : 'ARCA'}
                   </span>
                 </p>
-                <p className="truncate text-xs text-brand-muted">
+                <p className="truncate text-xs text-white/60">
                   {c.propPor ? `${c.propPor} · ` : ''}
                   {c.actualUsuario || c.actualTienePassword
                     ? 'Actualización propuesta'
@@ -93,19 +99,12 @@ export function CredencialesModerarWidget({ limit = 5 }: { limit?: number }) {
               </div>
               <ChevronRight
                 size={16}
-                className="shrink-0 text-brand-muted transition group-hover:translate-x-0.5 group-hover:text-brand-cyan"
+                className="shrink-0 text-white/50 transition group-hover:translate-x-0.5 group-hover:text-white"
               />
             </Link>
           </li>
         ))}
       </ul>
-
-      <Link
-        to="/gerencia/moderacion"
-        className="mt-3 inline-block text-xs font-medium text-brand-cyan hover:underline"
-      >
-        Ir a Moderación{total > visibles.length ? ` (${total})` : ''} →
-      </Link>
-    </section>
+    </PremiumBanner>
   );
 }

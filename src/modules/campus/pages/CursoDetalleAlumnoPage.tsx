@@ -62,6 +62,7 @@ import { ExamenRunner } from '../components/ExamenRunner';
 import { ProgresoBar } from '../components/ProgresoBar';
 import { EncuentrosEnVivoAlumno, ClaseEnVivoFullLayout } from '../components/EncuentrosEnVivoAlumno';
 import { EncuestaAlumnoCard } from '../components/EncuestaAlumnoCard';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 import {
   getEncuestaPorCurso,
   type CursoEncuestaRow,
@@ -945,61 +946,55 @@ export function CursoDetalleAlumnoPage() {
           ref={mainRef}
           className="space-y-6 scroll-mt-4 lg:sticky lg:top-6 lg:self-start"
         >
-          {/* Aviso fijo: encuentro en vivo AHORA, esté donde esté el alumno */}
+          {/* Aviso fijo: encuentro en vivo AHORA, esté donde esté el alumno.
+              DGG-278 · piel premium (tono 'urgente' = en vivo). */}
           {enVivoAhora && nodoEfectivo.tipo !== 'sincronico' && (
-            <button
-              onClick={() => seleccionar({ tipo: 'sincronico' })}
-              className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left transition hover:bg-amber-100"
+            <PremiumBanner
+              tone="urgente"
+              icon={<Video size={20} />}
+              kicker="En vivo ahora"
+              title="Hay un encuentro en vivo"
+              ariaLabel="Hay un encuentro en vivo ahora"
+              actions={
+                <button
+                  type="button"
+                  onClick={() => seleccionar({ tipo: 'sincronico' })}
+                  className={premiumCtaClass('urgente')}
+                >
+                  Entrar al encuentro <ArrowRight size={14} />
+                </button>
+              }
             >
-              <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700">
-                <Video size={16} />
-                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-red-500 ring-2 ring-white" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-amber-900">
-                  Hay un encuentro en vivo ahora
-                </span>
-                <span className="block truncate text-xs text-amber-800">
-                  {enVivoAhora.titulo} · tocá para entrar
-                </span>
-              </span>
-            </button>
+              {enVivoAhora.titulo}
+            </PremiumBanner>
           )}
 
           {/* DGG-277 · "Estás a un paso": aparece SOLO cuando lo único que falta
               para el certificado es la encuesta. No bloquea; abre el nodo Encuesta.
               Copy según cert_emite_auto (descarga vs habilita emisión). Se oculta
-              si el alumno ya está en la encuesta. */}
+              si el alumno ya está en la encuesta. DGG-278: piel premium (PremiumBanner,
+              tono 'alto' = atención cálida), igual que los banners del portal. */}
           {soloFaltaEncuesta && nodoEfectivo.tipo !== 'encuesta' && (
-            <button
-              onClick={() => seleccionar({ tipo: 'encuesta' })}
-              className="group flex w-full items-start gap-3 overflow-hidden rounded-2xl border-2 border-amber-300/70 bg-gradient-to-br from-amber-50 via-white to-amber-50/60 p-4 text-left shadow-sm transition hover:border-amber-400"
+            <PremiumBanner
+              tone="alto"
+              icon={<Award size={20} />}
+              kicker="Estás a un paso de tu certificado"
+              title="Te queda solo la encuesta de satisfacción"
+              ariaLabel="Te falta la encuesta para tu certificado"
+              actions={
+                <button
+                  type="button"
+                  onClick={() => seleccionar({ tipo: 'encuesta' })}
+                  className={premiumCtaClass('alto')}
+                >
+                  <ClipboardList size={14} /> Completar la encuesta <ArrowRight size={14} />
+                </button>
+              }
             >
-              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
-                <Award size={18} />
-                <span className="absolute -right-0.5 -top-0.5 flex h-3 w-3">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex h-3 w-3 rounded-full bg-amber-500 ring-2 ring-white" />
-                </span>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="kicker block text-amber-700">
-                  Estás a un paso de tu certificado
-                </span>
-                <span className="mt-0.5 block font-display text-base font-bold text-brand-ink">
-                  Te queda solo la encuesta de satisfacción
-                </span>
-                <span className="mt-0.5 block text-xs text-brand-muted">
-                  {certEmiteAuto
-                    ? 'Son 2 minutos. Apenas la completes, tu certificado se emite y lo vas a poder descargar acá mismo.'
-                    : 'Son 2 minutos. Es el último requisito: al completarla, habilitás la emisión de tu certificado y te avisamos cuando esté listo.'}
-                </span>
-                <span className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition group-hover:bg-amber-700">
-                  <ClipboardList size={13} /> Completar la encuesta
-                  <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
-                </span>
-              </span>
-            </button>
+              {certEmiteAuto
+                ? 'Son 2 minutos. Apenas la completes, tu certificado se emite y lo vas a poder descargar acá mismo.'
+                : 'Son 2 minutos. Es el último requisito: al completarla, habilitás la emisión de tu certificado y te avisamos cuando esté listo.'}
+            </PremiumBanner>
           )}
 
           {nodoEfectivo.tipo === 'programa' ? (

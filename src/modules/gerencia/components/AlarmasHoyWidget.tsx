@@ -15,6 +15,7 @@ import { humanizeError } from '@/lib/errors';
 import { listarAlarmasHoy } from '@/services/api/dashboard';
 import { postergarAlarmaLinea, getUltimoEnvioClienteId } from '@/services/api/trackings';
 import { InsistirClienteModal } from '@/modules/trackings/components/InsistirClienteModal';
+import { PremiumBanner } from '@/modules/portal/components/premiumBanner';
 
 interface AlarmaHoy {
   linea_id: string;
@@ -118,119 +119,94 @@ export function AlarmasHoyWidget() {
   }
 
   return (
-    <section
-      className={`relative overflow-hidden rounded-2xl border-2 p-5 shadow-sm ${
-        vencidas > 0
-          ? 'border-rose-300/60 bg-gradient-to-br from-rose-50 via-white to-rose-50/60'
-          : 'border-amber-300/60 bg-gradient-to-br from-amber-50 via-white to-amber-50/60'
-      }`}
-    >
-      <header className="mb-3 flex items-center justify-between"><span data-gg-secico className="hidden" aria-hidden><Bell size={21} strokeWidth={1.7} /></span>
-        <div>
-          <p
-            className={`kicker ${vencidas > 0 ? 'text-rose-700' : 'text-amber-700'}`}
-          >
-            Alarmas de hoy
-          </p>
-          <h3 className="font-display text-lg font-bold text-brand-ink">
-            {vencidas > 0
-              ? `${vencidas} ${vencidas === 1 ? 'vencida' : 'vencidas'}`
-              : ''}
+    <>
+      <PremiumBanner
+        tone="urgente"
+        icon={vencidas > 0 ? <AlertTriangle size={20} /> : <Bell size={20} />}
+        kicker="Alarmas de hoy"
+        ariaLabel="Alarmas de hoy"
+        title={
+          <>
+            {vencidas > 0 ? `${vencidas} ${vencidas === 1 ? 'vencida' : 'vencidas'}` : ''}
             {vencidas > 0 && hoy > 0 ? ' · ' : ''}
-            {hoy > 0
-              ? `${hoy} ${hoy === 1 ? 'para hoy' : 'para hoy'}`
-              : ''}
-          </h3>
-          <p className="mt-0.5 text-xs text-brand-muted">
-            Postergá o entrá al trámite a resolverlas.
-          </p>
-        </div>
-        <span
-          className={`grid h-10 w-10 place-items-center rounded-xl ${
-            vencidas > 0
-              ? 'bg-rose-100 text-rose-700'
-              : 'bg-amber-100 text-amber-700'
-          }`}
-        >
-          {vencidas > 0 ? <AlertTriangle size={18} /> : <Bell size={18} />}
-        </span>
-      </header>
-
-      <ul className="divide-y divide-slate-200/60">
-        {items.map((a) => (
-          <li key={a.linea_id} className="py-2.5">
-            <div className="flex items-start justify-between gap-3">
-              <Link
-                to={`/gerencia/trackings/${a.tramite_id}`}
-                className="group min-w-0 flex-1"
-              >
-                <div className="flex items-center gap-1.5">
-                  {a.vencida && (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rose-800">
-                      <Clock size={9} /> Vencida
-                    </span>
-                  )}
-                  <p className="truncate text-sm font-medium text-brand-ink group-hover:text-brand-cyan">
-                    {a.tramite_titulo}
+            {hoy > 0 ? `${hoy} ${hoy === 1 ? 'para hoy' : 'para hoy'}` : ''}
+          </>
+        }
+      >
+        <p className="text-white/80">Postergá o entrá al trámite a resolverlas.</p>
+        <ul className="mt-3 space-y-1.5">
+          {items.map((a) => (
+            <li key={a.linea_id} className="gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10">
+              <div className="flex items-start justify-between gap-3">
+                <Link
+                  to={`/gerencia/trackings/${a.tramite_id}`}
+                  className="group min-w-0 flex-1 rounded px-1 py-1 transition hover:bg-white/10"
+                >
+                  <div className="flex items-center gap-1.5">
+                    {a.vencida && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rose-100">
+                        <Clock size={9} /> Vencida
+                      </span>
+                    )}
+                    <p className="truncate text-sm font-medium text-white">
+                      {a.tramite_titulo}
+                    </p>
+                  </div>
+                  <p className="mt-0.5 truncate text-xs text-white/60">
+                    <span className="font-mono">{a.tramite_codigo}</span> ·{' '}
+                    {a.descripcion.slice(0, 100)}
+                    {a.descripcion.length > 100 ? '…' : ''}
+                    {a.postergada_veces > 0 && (
+                      <span className="ml-1 italic text-amber-100">
+                        · postergada {a.postergada_veces}x
+                      </span>
+                    )}
                   </p>
-                </div>
-                <p className="mt-0.5 truncate text-xs text-brand-muted">
-                  <span className="font-mono">{a.tramite_codigo}</span> ·{' '}
-                  {a.descripcion.slice(0, 100)}
-                  {a.descripcion.length > 100 ? '…' : ''}
-                  {a.postergada_veces > 0 && (
-                    <span className="ml-1 italic text-amber-700">
-                      · postergada {a.postergada_veces}x
-                    </span>
-                  )}
-                </p>
-              </Link>
-              <div className="flex shrink-0 items-center gap-1">
-                {postergandoId === a.linea_id ? (
-                  <Loader2 className="h-3 w-3 animate-spin text-brand-muted" />
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void verUltimoMail(a)}
-                      disabled={buscandoMailId === a.linea_id}
-                      className="grid h-6 w-6 place-items-center rounded-md border border-slate-200 bg-white text-brand-muted hover:border-brand-cyan hover:text-brand-cyan disabled:opacity-40"
-                      title="Ver el último mail enviado al cliente"
-                    >
-                      {buscandoMailId === a.linea_id
-                        ? <Loader2 size={11} className="animate-spin" />
-                        : <Eye size={11} />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInsistir(a)}
-                      className="grid h-6 w-6 place-items-center rounded-md border border-slate-200 bg-white text-brand-muted hover:border-brand-cyan hover:text-brand-cyan"
-                      title="Insistir al cliente (recordatorio con email + tracking)"
-                    >
-                      <Send size={11} />
-                    </button>
-                    {[3, 5, 10].map((d) => (
+                </Link>
+                <div className="flex shrink-0 items-center gap-1">
+                  {postergandoId === a.linea_id ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-white/60" />
+                  ) : (
+                    <>
                       <button
-                        key={d}
                         type="button"
-                        onClick={() => void postergar(a.linea_id, d)}
-                        className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-brand-ink hover:border-brand-cyan hover:text-brand-cyan"
-                        title={`Postergar ${d} días hábiles`}
+                        onClick={() => void verUltimoMail(a)}
+                        disabled={buscandoMailId === a.linea_id}
+                        className="grid h-6 w-6 place-items-center gg-chamfer-sm border border-white/25 bg-white/5 text-white/90 transition hover:bg-white/15 disabled:opacity-40"
+                        title="Ver el último mail enviado al cliente"
                       >
-                        +{d}d
+                        {buscandoMailId === a.linea_id
+                          ? <Loader2 size={11} className="animate-spin" />
+                          : <Eye size={11} />}
                       </button>
-                    ))}
-                  </>
-                )}
-                <ChevronRight
-                  size={12}
-                  className="ml-0.5 text-brand-muted"
-                />
+                      <button
+                        type="button"
+                        onClick={() => setInsistir(a)}
+                        className="grid h-6 w-6 place-items-center gg-chamfer-sm border border-white/25 bg-white/5 text-white/90 transition hover:bg-white/15"
+                        title="Insistir al cliente (recordatorio con email + tracking)"
+                      >
+                        <Send size={11} />
+                      </button>
+                      {[3, 5, 10].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => void postergar(a.linea_id, d)}
+                          className="gg-chamfer-sm border border-white/25 bg-white/5 px-2 py-1 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
+                          title={`Postergar ${d} días hábiles`}
+                        >
+                          +{d}d
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  <ChevronRight size={12} className="ml-0.5 shrink-0 text-white/50" />
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      </PremiumBanner>
 
       <EmailPreviewModal
         open={previewEnvioId !== null}
@@ -247,6 +223,6 @@ export function AlarmasHoyWidget() {
           onDone={() => void cargar()}
         />
       )}
-    </section>
+    </>
   );
 }

@@ -16,10 +16,11 @@
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, ChevronRight, X } from 'lucide-react';
+import { Award, ChevronRight } from 'lucide-react';
 import { fetchEgresadosSinCert, type EgresadoSinCertRow } from '@/services/api/dashboard';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useCardDismiss } from '@/hooks/useCardDismiss';
+import { PremiumBanner } from '@/modules/portal/components/premiumBanner';
 
 export function EgresadosSinCertWidget({ limit = 6 }: { limit?: number }) {
   const [items, setItems] = useState<EgresadoSinCertRow[]>([]);
@@ -55,57 +56,51 @@ export function EgresadosSinCertWidget({ limit = 6 }: { limit?: number }) {
   const visibles = nuevos.slice(0, limit);
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-50 via-white to-amber-50/40 p-5 shadow-md animate-fade-in">
-      <button
-        type="button"
-        onClick={dismiss}
-        title="Ocultar hasta que haya un nuevo egresado por certificar"
-        className="absolute right-3 top-3 z-10 rounded-full p-1.5 text-brand-muted transition hover:bg-white hover:text-brand-ink"
-      >
-        <X size={16} />
-      </button>
-      <header data-gg-plain className="mb-3 flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
-          <Award size={18} />
-        </span>
-        <div className="min-w-0">
-          <p className="kicker text-amber-700">Cursos · certificado a gestionar</p>
-          <h3 className="font-display text-lg font-bold text-brand-ink">
-            <span key={total} className="inline-block animate-fade-in tabular">
-              {total}
-            </span>{' '}
-            {total === 1 ? 'egresado sin certificado automático' : 'egresados sin certificado automático'}
-          </h3>
-          <p className="mt-0.5 text-xs text-brand-muted">
-            Completaron todas las condiciones, pero el curso no emite el certificado solo. Es tiempo de
-            gestionarlo para completar la graduación.
-          </p>
-        </div>
-      </header>
-
-      <ul className="divide-y divide-amber-200/60">
+    <PremiumBanner
+      tone="exito"
+      icon={<Award size={20} />}
+      kicker="Cursos · certificado a gestionar"
+      ariaLabel="Egresados sin certificado automático para gestionar a mano"
+      title={
+        <>
+          <span key={total} className="inline-block animate-fade-in tabular-nums">
+            {total}
+          </span>{' '}
+          {total === 1 ? 'egresado sin certificado automático' : 'egresados sin certificado automático'}
+        </>
+      }
+      onDismiss={dismiss}
+      dismissLabel="Ocultar hasta que haya un nuevo egresado por certificar"
+    >
+      <p className="text-white/80">
+        Completaron todas las condiciones, pero el curso no emite el certificado solo. Es tiempo de
+        gestionarlo para completar la graduación.
+      </p>
+      <ul className="mt-3 space-y-1.5">
         {visibles.map((i) => (
-          <li key={i.matricula_id}>
+          <li
+            key={i.matricula_id}
+            className="flex items-start gap-2 gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10"
+          >
             <Link
               to={`/gerencia/campus/${i.curso_id}`}
-              className="group flex items-center justify-between gap-3 rounded px-1 py-2.5 transition hover:bg-white"
+              className="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded px-1 py-1 transition hover:bg-white/10"
             >
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-brand-ink">{i.alumno_nombre}</p>
-                <p className="truncate text-xs text-brand-muted">{i.curso_titulo ?? 'Curso'}</p>
+                <p className="truncate text-sm font-medium text-white">{i.alumno_nombre}</p>
+                <p className="truncate text-xs text-white/60">{i.curso_titulo ?? 'Curso'}</p>
               </div>
               <ChevronRight
                 size={16}
-                className="shrink-0 text-brand-muted transition group-hover:translate-x-0.5 group-hover:text-amber-700"
+                className="shrink-0 text-white/50 transition group-hover:translate-x-0.5 group-hover:text-white"
               />
             </Link>
           </li>
         ))}
       </ul>
-
       {total > visibles.length && (
-        <p className="mt-3 text-xs font-medium text-amber-700">y {total - visibles.length} más…</p>
+        <p className="mt-3 text-xs font-medium text-white/70">y {total - visibles.length} más…</p>
       )}
-    </section>
+    </PremiumBanner>
   );
 }

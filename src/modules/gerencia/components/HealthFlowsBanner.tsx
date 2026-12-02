@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertOctagon, AlertTriangle, ArrowRight, ShieldCheck } from 'lucide-react';
+import { cn } from '@/lib/cn';
 import {
   listHealthFlowActiveAlerts,
   labelDeCheck,
@@ -48,19 +49,31 @@ export function HealthFlowsBanner() {
       : `${alerts.length} flujos del sistema con problemas`;
 
   return (
+    // DGG-278 · tira premium full-width (sticky del layout): degradé navy→acento
+    // de la familia PremiumBanner (tonos 'urgente'/'alto'), no card chamfer porque
+    // es una barra de ancho completo. Semántica por el acento (rose vs amber).
     <div
       role="alert"
-      className={
+      className={cn(
+        'border-b border-white/10 bg-gradient-to-r text-white',
         severity === 'critical'
-          ? 'border-b border-rose-300 bg-rose-50 text-rose-900'
-          : 'border-b border-amber-300 bg-amber-50 text-amber-900'
-      }
+          ? 'from-[#2b0f18] via-brand-night to-[#6d2233]'
+          : 'from-[#2a1c06] via-brand-night to-[#7a5212]',
+      )}
     >
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <Icon size={18} className="shrink-0" />
-          <div className="text-sm">
-            <span className="font-semibold">
+        <div className="flex min-w-0 items-center gap-3">
+          <Icon
+            size={18}
+            className={cn('shrink-0', severity === 'critical' ? 'text-rose-200' : 'text-amber-200')}
+          />
+          <div className="min-w-0 text-sm text-white/90">
+            <span
+              className={cn(
+                'font-display text-xs uppercase tracking-wider',
+                severity === 'critical' ? 'text-rose-200' : 'text-amber-200',
+              )}
+            >
               {severity === 'critical' ? 'Alerta crítica · ' : 'Aviso del sistema · '}
             </span>
             {message}
@@ -68,12 +81,12 @@ export function HealthFlowsBanner() {
         </div>
         <Link
           to="/gerencia/configuracion/salud-sistema"
-          className={
-            'inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ' +
-            (severity === 'critical'
-              ? 'bg-rose-700 text-white hover:bg-rose-800'
-              : 'bg-amber-700 text-white hover:bg-amber-800')
-          }
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 gg-chamfer-sm px-4 py-2 font-display text-xs uppercase tracking-wider transition',
+            severity === 'critical'
+              ? 'bg-rose-500 text-white hover:bg-rose-400'
+              : 'bg-amber-400 text-brand-ink hover:bg-amber-300',
+          )}
         >
           <ShieldCheck size={12} />
           Revisar Salud

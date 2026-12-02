@@ -13,8 +13,9 @@
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Inbox, ChevronRight, CheckCircle2, X } from 'lucide-react';
+import { Inbox, ChevronRight, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Skeleton } from '@/components/common';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 import { listSolicitudesPendientes } from '@/services/api/solicitudes';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useCardDismiss } from '@/hooks/useCardDismiss';
@@ -78,78 +79,67 @@ export function NuevasSolicitudesWidget({ limit = 5 }: { limit?: number }) {
     );
   }
 
-  // Estado activo: banner prominente. `animate-fade-in` corre cuando el banner
-  // APARECE (transición vacío→activo). El número re-anima al cambiar el total
-  // (key={total}) → énfasis sutil sin sonido ni toast.
+  // Estado activo: banner premium (tono 'brand', skill gestionglobal-ui). El punto
+  // "en vivo" sobre el ícono señala que el banner se actualiza por Realtime (F7).
+  // El contador usa key={nuevos.length} para remontar al cambiar el total.
   return (
-    <section data-gg-notice className="relative overflow-hidden rounded-2xl border-2 border-amber-300/70 bg-gradient-to-br from-amber-50 via-white to-amber-50/60 p-5 shadow-md animate-fade-in">
-      <header data-gg-plain className="mb-3 flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
-            <Inbox size={18} />
-            {/* Punto "en vivo": señala que el banner se actualiza en tiempo real. */}
-            <span className="absolute -right-0.5 -top-0.5 flex h-3 w-3">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex h-3 w-3 rounded-full bg-amber-500 ring-2 ring-white" />
-            </span>
+    <PremiumBanner
+      tone="brand"
+      icon={
+        <span className="relative inline-flex">
+          <Inbox size={20} />
+          {/* Punto "en vivo": señala que el banner se actualiza en tiempo real. */}
+          <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-cyan-light opacity-75" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-brand-cyan ring-2 ring-brand-night" />
           </span>
-          <div className="min-w-0">
-            <p className="kicker text-amber-700">Tenés novedades · en vivo</p>
-            <h3 className="font-display text-lg font-bold text-brand-ink">
-              <span key={nuevos.length} className="inline-block animate-fade-in tabular">
-                {nuevos.length}
-              </span>{' '}
-              {nuevos.length === 1 ? 'nueva solicitud' : 'nuevas solicitudes'}
-            </h3>
-            <p className="mt-0.5 text-xs text-brand-muted">
-              Derivá al gestor o activá el wizard para arrancar el trámite.
-            </p>
-          </div>
-        </div>
-        {/* E-GG-158: ocultar hasta que entre una solicitud nueva */}
-        <button
-          type="button"
-          onClick={dismiss}
-          title="Ocultar hasta que haya solicitudes nuevas"
-          className="shrink-0 rounded-full p-1.5 text-brand-muted transition hover:bg-white hover:text-brand-ink"
-        >
-          <X size={16} />
-        </button>
-      </header>
-
-      <ul className="divide-y divide-amber-200/60">
+        </span>
+      }
+      kicker="Tenés novedades · en vivo"
+      ariaLabel="Nuevas solicitudes"
+      title={
+        <>
+          <span key={nuevos.length} className="tabular-nums">{nuevos.length}</span>{' '}
+          {nuevos.length === 1 ? 'nueva solicitud' : 'nuevas solicitudes'}
+        </>
+      }
+      onDismiss={dismiss}
+      dismissLabel="Ocultar hasta que haya solicitudes nuevas"
+      actions={
+        total > items.length ? (
+          <Link to="/gerencia/solicitudes" className={premiumCtaClass('brand')}>
+            Ver todas ({total}) <ArrowRight size={14} />
+          </Link>
+        ) : undefined
+      }
+    >
+      <p className="text-white/80">
+        Derivá al gestor o activá el wizard para arrancar el trámite.
+      </p>
+      <ul className="mt-3 space-y-1.5">
         {nuevos.map((s) => (
-          <li key={s.id}>
+          <li key={s.id} className="flex items-start gap-2 gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10">
             <Link
               to={`/gerencia/solicitudes/${s.id}`}
-              className="group flex items-center justify-between gap-3 rounded py-2.5 px-1 transition hover:bg-white"
+              className="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded px-1 py-1 transition hover:bg-white/10"
             >
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-brand-ink">
+                <p className="truncate text-sm font-medium text-white">
                   {s.solicitante_nombre ?? 'Solicitante sin nombre'}
                 </p>
-                <p className="truncate text-xs text-brand-muted">
+                <p className="truncate text-xs text-white/60">
                   {s.servicio_slug ?? 'Servicio sin identificar'}
                   {s.solicitante_email ? ` · ${s.solicitante_email}` : ''}
                 </p>
               </div>
               <ChevronRight
                 size={16}
-                className="shrink-0 text-brand-muted transition group-hover:text-brand-cyan group-hover:translate-x-0.5"
+                className="shrink-0 text-white/50 transition group-hover:translate-x-0.5 group-hover:text-white"
               />
             </Link>
           </li>
         ))}
       </ul>
-
-      {total > items.length && (
-        <Link
-          to="/gerencia/solicitudes"
-          className="mt-3 inline-block text-xs font-medium text-brand-cyan hover:underline"
-        >
-          Ver todas ({total}) →
-        </Link>
-      )}
-    </section>
+    </PremiumBanner>
   );
 }

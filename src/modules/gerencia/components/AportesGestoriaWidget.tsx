@@ -16,10 +16,11 @@
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardCheck, ChevronRight, X } from 'lucide-react';
+import { ClipboardCheck, ChevronRight, ArrowRight } from 'lucide-react';
 import { fetchModeracionPendientes, type ModeracionPendiente } from '@/services/api/trackings';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useCardDismiss } from '@/hooks/useCardDismiss';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 
 export function AportesGestoriaWidget({ limit = 5 }: { limit?: number }) {
   const [items, setItems] = useState<ModeracionPendiente[]>([]);
@@ -56,69 +57,54 @@ export function AportesGestoriaWidget({ limit = 5 }: { limit?: number }) {
   const visibles = nuevos.slice(0, limit);
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border-2 border-violet-300/70 bg-gradient-to-br from-violet-50 via-white to-violet-50/60 p-5 shadow-md animate-fade-in">
-      <button
-        type="button"
-        onClick={dismiss}
-        title="Ocultar hasta que haya aportes nuevos"
-        className="absolute right-3 top-3 z-10 rounded-full p-1.5 text-brand-muted transition hover:bg-white hover:text-brand-ink"
-      >
-        <X size={16} />
-      </button>
-      <header data-gg-plain className="mb-3 flex items-start gap-3">
-        <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-700">
-          <ClipboardCheck size={18} />
-          <span className="absolute -right-0.5 -top-0.5 flex h-3 w-3">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-75" />
-            <span className="relative inline-flex h-3 w-3 rounded-full bg-violet-500 ring-2 ring-white" />
-          </span>
-        </span>
-        <div className="min-w-0">
-          <p className="kicker text-violet-700">Gestoría externa · en vivo</p>
-          <h3 className="font-display text-lg font-bold text-brand-ink">
-            <span key={total} className="inline-block animate-fade-in tabular">
-              {total}
-            </span>{' '}
-            {total === 1 ? 'novedad para revisar' : 'novedades para revisar'}
-          </h3>
-          <p className="mt-0.5 text-xs text-brand-muted">
-            La gestoría mandó novedades. Revisá y publicá lo que ve el cliente.
-          </p>
-        </div>
-      </header>
-
-      <ul className="divide-y divide-violet-200/60">
+    <PremiumBanner
+      tone="novedad"
+      icon={<ClipboardCheck size={20} />}
+      kicker="Gestoría externa · en vivo"
+      ariaLabel="Gestoría externa"
+      title={
+        <>
+          <span key={total} className="tabular-nums">{total}</span>{' '}
+          {total === 1 ? 'novedad para revisar' : 'novedades para revisar'}
+        </>
+      }
+      onDismiss={dismiss}
+      dismissLabel="Ocultar hasta que haya aportes nuevos"
+      actions={
+        <Link to="/gerencia/moderacion" className={premiumCtaClass('novedad')}>
+          Ir a Moderación{total > visibles.length ? ` (${total})` : ''}
+          <ArrowRight size={14} />
+        </Link>
+      }
+    >
+      <p className="text-white/80">
+        La gestoría mandó novedades. Revisá y publicá lo que ve el cliente.
+      </p>
+      <ul className="mt-3 space-y-1.5">
         {visibles.map((a) => (
-          <li key={a.linea_id}>
+          <li key={a.linea_id} className="flex items-start gap-2 gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10">
             <Link
               to={`/gerencia/trackings/${a.tramite_id}`}
-              className="group flex items-center justify-between gap-3 rounded px-1 py-2.5 transition hover:bg-white"
+              className="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded px-1 py-1 transition hover:bg-white/10"
             >
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-brand-ink">
+                <p className="truncate text-sm font-medium text-white">
                   {a.cliente_nombre ?? a.tramite_codigo}
                   {a.servicio_nombre ? ` · ${a.servicio_nombre}` : ''}
                 </p>
-                <p className="truncate text-xs text-brand-muted">
+                <p className="truncate text-xs text-white/60">
                   {a.gestor_label ? `${a.gestor_label} · ` : ''}
                   {a.descripcion}
                 </p>
               </div>
               <ChevronRight
                 size={16}
-                className="shrink-0 text-brand-muted transition group-hover:translate-x-0.5 group-hover:text-violet-600"
+                className="shrink-0 text-white/50 transition group-hover:translate-x-0.5 group-hover:text-white"
               />
             </Link>
           </li>
         ))}
       </ul>
-
-      <Link
-        to="/gerencia/moderacion"
-        className="mt-3 inline-block text-xs font-medium text-violet-700 hover:underline"
-      >
-        Ir a Moderación{total > visibles.length ? ` (${total})` : ''} →
-      </Link>
-    </section>
+    </PremiumBanner>
   );
 }
