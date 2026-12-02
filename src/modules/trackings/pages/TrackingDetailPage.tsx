@@ -78,6 +78,7 @@ import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 // DGG-142 E6 · consulta TRAMIX desde el trámite (mismo modal del portal; la
 // edge ya tiene rama staff — el gerente no cae en SIN_ADMIN).
 import { TramixConsultaModal } from '@/modules/portal/components/TramixConsultaModal';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 import { formatDateShort, formatDateTime, hoyISO } from '@/lib/dates';
 import { cn } from '@/lib/cn';
 import { formatCuit } from '@/lib/cuit';
@@ -943,46 +944,46 @@ export function TrackingDetailPage() {
         && (matVinculada.estado === 'vencida'
             || (matVinculada.estado === 'completada' && !matVinculada.vigencia_hasta))
         && data.estado !== 'cerrado' && data.estado !== 'cancelado' && (
-        <section className="rounded-3xl border border-brand-cyan/40 bg-brand-cyan/5 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <GraduationCap size={22} className="shrink-0 text-brand-cyan" />
-              <div>
-                <p className="font-display text-base font-bold text-brand-ink">
-                  El alumno completó «{matVinculada.curso_titulo}»
-                </p>
-                <p className="text-sm text-brand-muted">
-                  {matVinculada.estado === 'vencida'
-                    ? 'Su plazo de gracia ya finalizó. '
-                    : ''}
-                  {servicioRenueva()
-                    ? 'Cerrá el trámite y programá el próximo vencimiento en un solo paso.'
-                    : 'Cerrá el trámite cuando quieras.'}
-                </p>
-              </div>
-            </div>
+        <PremiumBanner
+          tone="logro"
+          icon={<GraduationCap size={20} />}
+          ariaLabel="El alumno completó el curso"
+          title={<>El alumno completó «{matVinculada.curso_titulo}»</>}
+          actions={
             <button
               type="button"
               onClick={() => setCerrarOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-brand-cyan px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:brightness-110"
+              className={premiumCtaClass('logro')}
             >
-              <CheckCircle2 size={15} />{' '}
+              <CheckCircle2 size={14} />{' '}
               {servicioRenueva() ? 'Cerrar y programar próximo vencimiento' : 'Cerrar trámite'}
             </button>
-          </div>
-        </section>
+          }
+        >
+          {matVinculada.estado === 'vencida'
+            ? 'Su plazo de gracia ya finalizó. '
+            : ''}
+          {servicioRenueva()
+            ? 'Cerrá el trámite y programá el próximo vencimiento en un solo paso.'
+            : 'Cerrá el trámite cuando quieras.'}
+        </PremiumBanner>
       )}
       {/* F4 (DGG-66) · aportes del gestor PENDIENTES de revisión (inline) */}
       {pendientesModeracion.length > 0 && (
-        <section className="rounded-3xl border border-amber-300 bg-amber-50/50 p-4 sm:p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <ShieldCheck size={18} className="text-amber-700" />
-            <h2 className="font-display text-lg font-bold text-brand-ink">
-              {pendientesModeracion.length} aporte{pendientesModeracion.length === 1 ? '' : 's'} de gestoría
-              {' '}pendiente{pendientesModeracion.length === 1 ? '' : 's'} de revisión
-            </h2>
-          </div>
-          <ul className="space-y-3">
+        <section>
+          <PremiumBanner
+            tone="alto"
+            icon={<ShieldCheck size={20} />}
+            ariaLabel="Aportes de gestoría pendientes de revisión"
+            title={
+              <>
+                <span className="tabular-nums">{pendientesModeracion.length}</span>{' '}
+                aporte{pendientesModeracion.length === 1 ? '' : 's'} de gestoría
+                {' '}pendiente{pendientesModeracion.length === 1 ? '' : 's'} de revisión
+              </>
+            }
+          />
+          <ul className="mt-3 space-y-3">
             {pendientesModeracion.map((p) => (
               <li key={p.linea_id}>
                 <ModeracionCard
@@ -1341,26 +1342,25 @@ export function TrackingDetailPage() {
             al aprobar/rechazar se limpia solo. El botón manual de la toolbar sigue
             disponible como fallback para reavisar. */}
         {isStaff && derivacion && !['cerrado', 'cancelado', 'resuelto'].includes(data.estado) && adjuntosPedidoDoc.some((a) => a.estado === 'subido') && (
-          <div className="mt-4 flex flex-col gap-3 rounded-xl border-2 border-violet-300/70 bg-violet-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-violet-100 text-violet-700">
-                <Send size={16} />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-brand-ink">El cliente subió documentación</p>
-                <p className="text-xs text-brand-muted">
-                  Avisá a la gestoría ({derivacion.destinatario_email}) que ya puede retomar el trámite
-                  con la información nueva.
-                </p>
-              </div>
-            </div>
-            <Button
-              onClick={() => void handleAvisarGestoria()}
-              className="shrink-0"
-            >
-              <Send className="h-4 w-4" /> Avisar a la gestoría
-            </Button>
-          </div>
+          <PremiumBanner
+            tone="novedad"
+            className="mt-4"
+            icon={<Send size={20} />}
+            ariaLabel="El cliente subió documentación"
+            title="El cliente subió documentación"
+            actions={
+              <button
+                type="button"
+                onClick={() => void handleAvisarGestoria()}
+                className={premiumCtaClass('novedad')}
+              >
+                <Send size={14} /> Avisar a la gestoría
+              </button>
+            }
+          >
+            Avisá a la gestoría ({derivacion.destinatario_email}) que ya puede retomar el trámite
+            con la información nueva.
+          </PremiumBanner>
         )}
 
         {/* KPI strip */}

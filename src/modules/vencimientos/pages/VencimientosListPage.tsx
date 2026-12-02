@@ -31,6 +31,7 @@ import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
 import { IllustratedEmpty } from '@/components/brand/IllustratedEmpty';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { cn } from '@/lib/cn';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 import { VencimientoFormDrawer } from '../components/VencimientoFormDrawer';
 // FIX-V2 · RenovarModal y BulkRenovarModal eliminados del flujo.
 import { VencimientoCard } from '../components/VencimientoCard';
@@ -38,7 +39,7 @@ import { MiniMapaVencimientos } from '../components/MiniMapaVencimientos';
 import { useUrlFilters } from '@/lib/useUrlFilters';
 import { usePullToRefresh } from '@/lib/usePullToRefresh';
 import { parseLocalDate, hoyISO } from '@/lib/dates';
-import { CheckSquare, RefreshCcw as RefreshIcon, Square, X as CloseIcon } from 'lucide-react';
+import { CheckSquare, RefreshCcw as RefreshIcon, Square, X as CloseIcon, ArrowRight } from 'lucide-react';
 import {
   getProximosVencimientos,
   pausarVencimiento,
@@ -544,42 +545,33 @@ export function VencimientosListPage() {
       {/* 6.E · banner crítico: vencimientos HOY o vencidos sin renovar. Cierra
           por sesión hasta que se procesen o el usuario los descarte. */}
       {!bannerCerrado && venceHoy.length > 0 && (
-        <section
-          role="alert"
-          className="flex items-center gap-3 rounded-2xl border border-red-300 bg-gradient-to-r from-red-50 via-red-50/90 to-rose-50 p-4 text-sm shadow-sm motion-safe:animate-fade-up"
+        <PremiumBanner
+          tone="urgente"
+          icon={<AlertTriangle size={20} />}
+          kicker="Vencimientos · acción inmediata"
+          ariaLabel="Vencimientos que requieren acción hoy"
+          title={
+            venceHoy.length === 1
+              ? '1 vencimiento requiere acción HOY'
+              : `${venceHoy.length} vencimientos requieren acción HOY`
+          }
+          onDismiss={() => setBannerCerrado(true)}
+          dismissLabel="Cerrar hasta la próxima carga"
+          actions={
+            <button
+              type="button"
+              onClick={() => {
+                setEstado('vigente');
+                setHorizonte(30);
+              }}
+              className={premiumCtaClass('urgente')}
+            >
+              Ver <ArrowRight size={14} />
+            </button>
+          }
         >
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-red-100 text-red-600">
-            <AlertTriangle size={18} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="font-display text-base font-bold text-red-800">
-              {venceHoy.length === 1
-                ? '1 vencimiento requiere acción HOY'
-                : `${venceHoy.length} vencimientos requieren acción HOY`}
-            </p>
-            <p className="mt-0.5 text-xs text-red-700/90">
-              Tocá &laquo;Ver&raquo; para enfocarte y resolverlos uno por uno.
-            </p>
-          </div>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setEstado('vigente');
-              setHorizonte(30);
-            }}
-          >
-            Ver
-          </Button>
-          <button
-            type="button"
-            onClick={() => setBannerCerrado(true)}
-            className="rounded-md p-1 text-red-700/70 transition hover:bg-red-100"
-            aria-label="Cerrar"
-            title="Cerrar hasta la próxima carga"
-          >
-            ×
-          </button>
-        </section>
+          Tocá &laquo;Ver&raquo; para enfocarte y resolverlos uno por uno.
+        </PremiumBanner>
       )}
 
       {/* KPIs */}

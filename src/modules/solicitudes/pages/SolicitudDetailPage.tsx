@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   Eye,
   EyeOff,
   ExternalLink,
@@ -32,6 +33,7 @@ import {
 } from '@/components/common';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
 import { BrandLoader } from '@/components/brand/BrandLoader';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 import { toast } from '@/lib/toast';
 import {
   camposDelSchema,
@@ -575,22 +577,21 @@ export function SolicitudDetailPage() {
 
       {/* Si ya activada, link al tracking */}
       {yaActivada && data.tramite_id && (
-        <section className="card-premium border-2 border-emerald-200 bg-emerald-50/40 p-5">
-          <p className="text-sm text-brand-ink">
-            <Sparkles
-              size={14}
-              className="mr-1 inline text-emerald-600"
-            />
-            Esta solicitud ya fue activada como tracking.{' '}
-            {/* 7.A · link al TrackingDetailPage nuevo (no al legacy). */}
+        <PremiumBanner
+          tone="exito"
+          icon={<Sparkles size={20} />}
+          ariaLabel="Solicitud ya activada como tracking"
+          title="Esta solicitud ya fue activada como tracking"
+          actions={
+            /* 7.A · link al TrackingDetailPage nuevo (no al legacy). */
             <Link
               to={`/gerencia/trackings/${data.tramite_id}`}
-              className="font-semibold text-brand-cyan hover:underline"
+              className={premiumCtaClass('exito')}
             >
-              Abrir el tracking →
+              Abrir el tracking <ArrowRight size={14} />
             </Link>
-          </p>
-        </section>
+          }
+        />
       )}
 
       {/* Wizard de activación v2 (rediseño collect-only · DGG-54) */}

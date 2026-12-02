@@ -35,6 +35,7 @@ import {
   type CredencialMeta,
 } from '@/services/api/ddjj';
 import { fetchClienteTramites, esTramiteDdjj, type ClienteTramite } from '@/services/api/portal-dashboard';
+import { PremiumBanner, type BannerTone } from '@/modules/portal/components/premiumBanner';
 
 const ESTADOS_ABIERTOS = ['abierto', 'en_progreso', 'esperando_cliente'];
 
@@ -170,37 +171,35 @@ function VencimientoBanner({ fecha, certeza }: { fecha: string; certeza: PerfilR
   const urgente = dias != null && dias >= 0 && dias <= 15;
   const alto = dias != null && dias > 15 && dias <= 30;
 
-  const tone = vencida
-    ? 'border-rose-300 bg-rose-50 text-rose-900'
-    : urgente
-      ? 'border-amber-300 bg-amber-50 text-amber-900'
-      : alto
-        ? 'border-brand-orange/40 bg-orange-50 text-brand-ink'
-        : 'border-brand-cyan/30 bg-brand-cyan-pale/40 text-brand-ink';
+  // DGG-278 · se migra el strip pastel al lenguaje premium único (premiumBanner).
+  // MISMA lógica de urgencia; sólo cambia la presentación. Tono dinámico:
+  //   vencida → 'urgente' (rojo) · próxima ≤30d (urgente||alto) → 'alto' (ámbar) ·
+  //   futuro/informativo (>30d o sin dato) → 'ddjj' (teal, tono DDJJ del sistema).
+  const tone: BannerTone = vencida ? 'urgente' : urgente || alto ? 'alto' : 'ddjj';
 
   return (
-    <section className={`flex items-start gap-3 rounded-2xl border p-4 ${tone}`}>
-      <CalendarClock size={20} className="mt-0.5 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="font-display text-base font-bold">
-            {vencida ? 'Tu DDJJ anual está vencida' : 'Tu próxima Declaración Jurada anual'}
-          </p>
+    <PremiumBanner
+      tone={tone}
+      ariaLabel={vencida ? 'Tu DDJJ anual está vencida' : 'Tu próxima Declaración Jurada anual'}
+      icon={<CalendarClock size={20} />}
+      kicker={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          Vencimiento · DDJJ
           <CertezaBadge certeza={certeza} />
-        </div>
-        <p className="mt-0.5 text-sm">
-          {vencida ? (
-            <>Venció el <strong>{formatDateLong(fecha)}</strong>. Regularizala cuanto antes — escribinos y te ayudamos.</>
-          ) : (
-            <>Vence el <strong>{formatDateLong(fecha)}</strong>
-              {dias != null && dias >= 0 && (
-                <> · {dias === 0 ? 'es hoy' : `faltan ${dias} ${dias === 1 ? 'día' : 'días'}`}</>
-              )}.
-            </>
-          )}
-        </p>
-      </div>
-    </section>
+        </span>
+      }
+      title={vencida ? 'Tu DDJJ anual está vencida' : 'Tu próxima Declaración Jurada anual'}
+    >
+      {vencida ? (
+        <>Venció el <strong>{formatDateLong(fecha)}</strong>. Regularizala cuanto antes — escribinos y te ayudamos.</>
+      ) : (
+        <>Vence el <strong>{formatDateLong(fecha)}</strong>
+          {dias != null && dias >= 0 && (
+            <> · {dias === 0 ? 'es hoy' : `faltan ${dias} ${dias === 1 ? 'día' : 'días'}`}</>
+          )}.
+        </>
+      )}
+    </PremiumBanner>
   );
 }
 

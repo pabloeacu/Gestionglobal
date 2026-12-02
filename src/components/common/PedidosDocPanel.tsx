@@ -31,6 +31,7 @@ import { usePrompt, useConfirm } from './DialogProvider';
 import { Button } from './Button';
 import { Modal } from './Modal';
 import { cn } from '@/lib/cn';
+import { PremiumBanner } from '@/modules/portal/components/premiumBanner';
 import {
   listPedidosPorTramite,
   crearPedidoDoc,
@@ -147,17 +148,15 @@ export function PedidosDocPanel({ tramiteId, variant, tramiteLabel }: PedidosDoc
 
       {/* Banner para cliente cuando hay algo abierto */}
       {variant === 'cliente' && abiertos.length > 0 && (
-        <div className="rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <div className="flex items-start gap-2">
-            <AlertCircle size={16} className="mt-0.5 flex-none text-amber-600" />
-            <div>
-              <p className="font-semibold">Necesitamos documentación adicional</p>
-              <p className="mt-0.5 text-xs">
-                Para avanzar con este trámite, respondé lo solicitado: subí el archivo o escribí el dato pedido. Una vez aprobado, el equipo continúa el proceso automáticamente.
-              </p>
-            </div>
-          </div>
-        </div>
+        <PremiumBanner
+          tone="alto"
+          icon={<AlertCircle size={20} />}
+          kicker="Acción requerida"
+          ariaLabel="Necesitamos documentación adicional"
+          title="Necesitamos documentación adicional"
+        >
+          Para avanzar con este trámite, respondé lo solicitado: subí el archivo o escribí el dato pedido. Una vez aprobado, el equipo continúa el proceso automáticamente.
+        </PremiumBanner>
       )}
 
       {pedidos.length === 0 && variant === 'gerente' && (

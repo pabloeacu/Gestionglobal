@@ -44,6 +44,7 @@ import { generateCertificadoPdf } from '@/modules/campus/lib/generateCertificado
 import {
   WebinarIdentidad,
 } from '@/modules/webinars-publico/WebinarInscripcionShared';
+import { PremiumBanner, premiumCtaClass } from '@/modules/portal/components/premiumBanner';
 
 // Adapta el detalle del cliente a la forma que consume <WebinarIdentidad>
 // (no usa los campos de formulario → null).
@@ -166,28 +167,26 @@ export function PortalEventoDetallePage() {
         {/* Etapa B · Certificado propio del cliente (si ya se emitió). También
             le llega por email; acá lo puede descargar/re-descargar. */}
         {cert && (
-          <section className="card-premium relative overflow-hidden border-emerald-200 bg-gradient-to-br from-emerald-50/60 to-white p-5 sm:p-6">
-            <div className="flex flex-wrap items-center gap-4">
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-emerald-100 text-emerald-700">
-                <Award size={22} />
-              </span>
-              {/* E-GG-175 (gemelo): min-w real para que el CTA baje de línea en
-                  teléfonos de 390-430px en vez de aplastar el título a ~10px
-                  (a 360px justo envolvía y el QA estándar no lo veía). */}
-              <div className="min-w-[min(200px,100%)] flex-1">
-                <p className="kicker text-emerald-700">Tu certificado</p>
-                <h2 className="font-display text-lg font-bold text-brand-ink">
-                  Certificado de asistencia disponible
-                </h2>
-                <p className="text-sm text-brand-muted">
-                  Código <span className="font-mono">{cert.codigo}</span>. También te lo enviamos por email.
-                </p>
-              </div>
-              <Button onClick={() => void descargarCert()} loading={descargandoCert}>
-                <Download size={14} /> Descargar mi certificado
-              </Button>
-            </div>
-          </section>
+          <PremiumBanner
+            tone="logro"
+            ariaLabel="Certificado de asistencia disponible"
+            icon={<Award size={20} />}
+            kicker="Tu certificado"
+            title="Certificado de asistencia disponible"
+            actions={
+              <button
+                type="button"
+                onClick={() => void descargarCert()}
+                disabled={descargandoCert}
+                className={premiumCtaClass('logro')}
+              >
+                {descargandoCert ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                Descargar mi certificado
+              </button>
+            }
+          >
+            Código <span className="font-mono">{cert.codigo}</span>. También te lo enviamos por email.
+          </PremiumBanner>
         )}
         </>
       )}

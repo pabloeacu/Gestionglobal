@@ -19,6 +19,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
+import { cn } from '@/lib/cn';
 import { toast } from '@/lib/toast';
 import {
   getChecklist,
@@ -116,37 +117,39 @@ export function PrimerosMinutos() {
   // colapsado con el resumen "5/5 listo". Una sesión más y se oculta solo.
 
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-cyan-100 bg-gradient-to-br from-cyan-50/50 via-white to-amber-50/30 shadow-sm">
+    // DGG-278 · piel premium (tono 'brand' navy→teal), igual que los banners del
+    // portal. Es un hero colapsable con checklist: el shell va oscuro y los ítems
+    // como filas "glass". Lógica (toggle/dismiss/colapso/autodetección) intacta.
+    <section className="relative overflow-hidden gg-chamfer bg-gradient-to-br from-brand-night via-brand-night-2 to-brand-teal text-white motion-safe:animate-fade-up">
       <TrianglesAccent
         position="top-right"
         size={160}
         tone="cyan"
-        density="soft"
-        className="opacity-25"
+        density="rich"
+        className="opacity-20"
       />
+      <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
       <div className="relative flex items-start justify-between gap-3 p-4 sm:p-5">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           className="flex flex-1 items-start gap-3 text-left"
         >
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-cyan-700 shadow-sm ring-1 ring-cyan-100">
-            <Sparkles size={18} />
+          <div className="grid h-11 w-11 shrink-0 place-items-center gg-chamfer-sm bg-white/10 text-brand-cyan-light ring-1 ring-white/25">
+            <Sparkles size={20} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-700">
-              Primeros 5 minutos
-            </p>
-            <h2 className="text-base font-bold text-slate-900 sm:text-lg">
+            <p className="kicker text-brand-cyan-light">Primeros 5 minutos</p>
+            <h2 className="font-display text-base uppercase leading-tight tracking-tight sm:text-lg">
               {done ? '¡Listo! Ya conocés la plataforma.' : 'Bienvenida, dejame ayudarte a arrancar'}
             </h2>
-            <p className="text-xs text-slate-600">
+            <p className="mt-0.5 text-xs text-white/70">
               {done
                 ? `Completaste los 5 pasos. Podés ocultar este panel cuando quieras.`
                 : `${completados}/${ITEMS.length} pasos completados · cada uno suma para sacarle el jugo a Gestión Global.`}
             </p>
           </div>
-          <span className="rounded-lg p-1.5 text-slate-500 hover:bg-white">
+          <span className="rounded-lg p-1.5 text-white/60 hover:bg-white/10">
             {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </span>
         </button>
@@ -154,7 +157,7 @@ export function PrimerosMinutos() {
           type="button"
           onClick={() => void dismiss()}
           aria-label="Ocultar checklist"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700"
+          className="rounded-md p-1.5 text-white/60 transition hover:bg-white/10 hover:text-white"
           title="Ocultar para siempre"
         >
           <X size={16} />
@@ -169,11 +172,10 @@ export function PrimerosMinutos() {
             return (
               <div
                 key={it.key}
-                className={`group flex items-start gap-3 rounded-xl border bg-white p-3 transition ${
-                  checked
-                    ? 'border-emerald-100 ring-1 ring-emerald-50'
-                    : 'border-slate-100 hover:border-cyan-200'
-                }`}
+                className={cn(
+                  'group flex items-start gap-3 gg-chamfer-sm bg-white/5 p-3 ring-1 transition',
+                  checked ? 'ring-emerald-300/40' : 'ring-white/10 hover:ring-white/30',
+                )}
               >
                 <button
                   type="button"
@@ -182,9 +184,9 @@ export function PrimerosMinutos() {
                   className="shrink-0"
                 >
                   {checked ? (
-                    <CheckCircle2 size={22} className="text-emerald-500" />
+                    <CheckCircle2 size={22} className="text-emerald-300" />
                   ) : (
-                    <Circle size={22} className="text-slate-300 transition group-hover:text-cyan-400" />
+                    <Circle size={22} className="text-white/30 transition group-hover:text-brand-cyan-light" />
                   )}
                 </button>
                 <Link
@@ -193,17 +195,18 @@ export function PrimerosMinutos() {
                 >
                   <Icon
                     size={18}
-                    className={checked ? 'text-emerald-600' : 'text-cyan-600'}
+                    className={checked ? 'text-emerald-300' : 'text-brand-cyan-light'}
                   />
                   <div className="min-w-0">
                     <p
-                      className={`text-sm font-semibold ${
-                        checked ? 'text-slate-500 line-through' : 'text-slate-900'
-                      }`}
+                      className={cn(
+                        'text-sm font-semibold',
+                        checked ? 'text-white/40 line-through' : 'text-white',
+                      )}
                     >
                       {it.label}
                     </p>
-                    <p className="text-xs text-slate-500">{it.hint}</p>
+                    <p className="text-xs text-white/60">{it.hint}</p>
                   </div>
                 </Link>
               </div>

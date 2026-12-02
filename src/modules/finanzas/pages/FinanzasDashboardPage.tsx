@@ -32,6 +32,7 @@ import { humanizeError } from '@/lib/errors';
 // centavo (antes maximumFractionDigits: 0 redondeaba: la caja mostraba
 // $ 3.074.548 cuando el saldo real era $ 3.074.548,26).
 import { MoneySup, formatMoneyExact as formatMoney } from '../components/MoneySup';
+import { PremiumBanner } from '@/modules/portal/components/premiumBanner';
 
 function fmtFecha(d: string): string {
   try {
@@ -381,15 +382,22 @@ export function FinanzasDashboardPage() {
       </div>
 
       {kpis.movs_pendientes > 0 && (
-        <div className="flex items-center gap-2 rounded-xl border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-900">
-          <AlertCircle size={16} className="flex-shrink-0" />
-          <span>
-            Hay <strong>{kpis.movs_pendientes}</strong> ingreso{kpis.movs_pendientes === 1 ? '' : 's'} en
-            caja <strong>sin identificar</strong> — ya suman al saldo pero no figuran en la cuenta
-            corriente de ningún cliente. Usá el botón <UserCheck size={12} className="-mt-0.5 inline" /> de
-            la lista para reconocerlos.
-          </span>
-        </div>
+        <PremiumBanner
+          tone="alto"
+          icon={<AlertCircle size={20} />}
+          kicker="Caja · a reconocer"
+          ariaLabel="Ingresos en caja sin identificar"
+          title={
+            <>
+              Hay <span className="tabular-nums">{kpis.movs_pendientes}</span>{' '}
+              ingreso{kpis.movs_pendientes === 1 ? '' : 's'} en caja sin identificar
+            </>
+          }
+        >
+          Ya suman al saldo pero no figuran en la cuenta corriente de ningún cliente.
+          Usá el botón <UserCheck size={12} className="-mt-0.5 inline" /> de la lista
+          para reconocerlos.
+        </PremiumBanner>
       )}
 
       {/* Cajas */}
