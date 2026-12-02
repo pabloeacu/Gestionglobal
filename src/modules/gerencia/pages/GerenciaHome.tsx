@@ -18,6 +18,7 @@ import { AportesGestoriaWidget } from '@/modules/gerencia/components/AportesGest
 import { CredencialesModerarWidget } from '@/modules/gerencia/components/CredencialesModerarWidget';
 import { DocsClientePendientesWidget } from '@/modules/gerencia/components/DocsClientePendientesWidget';
 import { PagosInformadosWidget } from '@/modules/gerencia/components/PagosInformadosWidget';
+import { ObligacionesVencidasWidget } from '@/modules/gerencia/components/ObligacionesVencidasWidget';
 import { EmailsRebotadosWidget } from '@/modules/gerencia/components/EmailsRebotadosWidget';
 import { CertsRetenidosWidget } from '@/modules/gerencia/components/CertsRetenidosWidget';
 import { ListoParaCerrarWidget } from '@/modules/gerencia/components/ListoParaCerrarWidget';
@@ -121,6 +122,12 @@ export function GerenciaHome() {
       {/* E-GG-116 · P5-A (reporte JL wave 6): pagos que el cliente informó,
           pendientes de conciliar — antes sólo en la campanita. Tono ámbar. */}
       <PagosInformadosWidget />
+
+      {/* Pedido Pablo (2026-12-02): banner que avisa cuando GG tiene obligaciones
+          de pago YA VENCIDAS e impagas (pasivo en mora). Sólo aparece si existen.
+          Misma fuente/criterio que el KPI "Vencidas" de Obligaciones de pago
+          (coherencia contable). Persistente: no se puede ocultar. Tono ámbar. */}
+      <ObligacionesVencidasWidget />
 
       {/* DGG-117 (caso Nogueira): emails rebotados de los últimos 7 días —
           el cliente NO recibió lo enviado; CTA a su ficha. Tono rosa. */}
