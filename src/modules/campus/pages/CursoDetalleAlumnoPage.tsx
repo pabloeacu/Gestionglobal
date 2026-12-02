@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
   BookOpen,
   CalendarClock,
@@ -552,6 +553,24 @@ export function CursoDetalleAlumnoPage() {
       (e) => e.zoom_status === 'en_curso' || e.webex_status === 'en_curso',
     ) ?? null;
 
+  // ¿Al alumno le falta SOLO la encuesta para el certificado? (pedido Pablo
+  // 2026-12-02 · DGG-277). La encuesta se acredita como condición; si TODAS las
+  // demás están cumplidas y la única pendiente es la encuesta, lo empujamos con
+  // claridad. El copy distingue certificado automático (se emite y se descarga)
+  // de por gestión (habilita la emisión). El aviso proactivo (mail/push/campanita)
+  // lo dispara el trigger de BD; esto es la señal in-app, no invasiva.
+  const condActivas = condiciones.filter((c) => c.activa);
+  const condPendientes = condActivas.filter((c) => !c.cumplida);
+  const encuestaPendienteReq = condActivas.some(
+    (c) => c.tipo === 'encuesta' && !c.cumplida,
+  );
+  const soloFaltaEncuesta =
+    !certificado &&
+    condPendientes.length > 0 &&
+    condPendientes.every((c) => c.tipo === 'encuesta') &&
+    condActivas.some((c) => c.tipo !== 'encuesta');
+  const certEmiteAuto = data.curso.cert_emite_auto !== false;
+
   return (
     <div className="mx-auto max-w-7xl">
       <Link
@@ -876,14 +895,22 @@ export function CursoDetalleAlumnoPage() {
             )}
             {encuestaActiva && (
               <NavNodo
-                icon={<ClipboardList size={15} className="text-violet-600" />}
+                icon={
+                  <ClipboardList
+                    size={15}
+                    className={encuestaPendienteReq ? 'text-amber-600' : 'text-violet-600'}
+                  />
+                }
                 label="Encuesta de satisfacción"
-                sub="Contanos tu experiencia"
+                // DGG-277 · si es requerida y aún no se respondió, el rótulo deja de
+                // sonar opcional ("Contanos tu experiencia") y nombra lo que es.
+                sub={encuestaPendienteReq ? 'Último paso para tu certificado' : 'Contanos tu experiencia'}
+                alert={encuestaPendienteReq}
                 active={nodoEfectivo.tipo === 'encuesta'}
                 onClick={() => seleccionar({ tipo: 'encuesta' })}
               />
             )}
-            {(condiciones.filter((c) => c.activa).length > 0 || certificado) && (
+            {(condActivas.length > 0 || certificado) && (
               <NavNodo
                 icon={
                   <Award
@@ -892,7 +919,14 @@ export function CursoDetalleAlumnoPage() {
                   />
                 }
                 label="Mi certificado"
-                sub={certificado ? 'Emitido · descargá' : 'Condiciones'}
+                sub={
+                  certificado
+                    ? 'Emitido · descargá'
+                    : condPendientes.length > 0
+                      ? `Te falta ${condPendientes.length}`
+                      : 'Condiciones'
+                }
+                alert={!certificado && condPendientes.length > 0}
                 active={nodoEfectivo.tipo === 'certificado'}
                 onClick={() => seleccionar({ tipo: 'certificado' })}
               />
@@ -927,6 +961,42 @@ export function CursoDetalleAlumnoPage() {
                 </span>
                 <span className="block truncate text-xs text-amber-800">
                   {enVivoAhora.titulo} · tocá para entrar
+                </span>
+              </span>
+            </button>
+          )}
+
+          {/* DGG-277 · "Estás a un paso": aparece SOLO cuando lo único que falta
+              para el certificado es la encuesta. No bloquea; abre el nodo Encuesta.
+              Copy según cert_emite_auto (descarga vs habilita emisión). Se oculta
+              si el alumno ya está en la encuesta. */}
+          {soloFaltaEncuesta && nodoEfectivo.tipo !== 'encuesta' && (
+            <button
+              onClick={() => seleccionar({ tipo: 'encuesta' })}
+              className="group flex w-full items-start gap-3 overflow-hidden rounded-2xl border-2 border-amber-300/70 bg-gradient-to-br from-amber-50 via-white to-amber-50/60 p-4 text-left shadow-sm transition hover:border-amber-400"
+            >
+              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
+                <Award size={18} />
+                <span className="absolute -right-0.5 -top-0.5 flex h-3 w-3">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+                  <span className="relative inline-flex h-3 w-3 rounded-full bg-amber-500 ring-2 ring-white" />
+                </span>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="kicker block text-amber-700">
+                  Estás a un paso de tu certificado
+                </span>
+                <span className="mt-0.5 block font-display text-base font-bold text-brand-ink">
+                  Te queda solo la encuesta de satisfacción
+                </span>
+                <span className="mt-0.5 block text-xs text-brand-muted">
+                  {certEmiteAuto
+                    ? 'Son 2 minutos. Apenas la completes, tu certificado se emite y lo vas a poder descargar acá mismo.'
+                    : 'Son 2 minutos. Es el último requisito: al completarla, habilitás la emisión de tu certificado y te avisamos cuando esté listo.'}
+                </span>
+                <span className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition group-hover:bg-amber-700">
+                  <ClipboardList size={13} /> Completar la encuesta
+                  <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
                 </span>
               </span>
             </button>
@@ -984,6 +1054,7 @@ export function CursoDetalleAlumnoPage() {
             <CondicionesAlumnoPanel
               condiciones={condiciones.filter((c) => c.activa)}
               certificado={certificado}
+              certEmiteAuto={certEmiteAuto}
             />
           ) : nodoEfectivo.tipo === 'encuesta' ? (
             <EncuestaAlumnoCard
@@ -1016,9 +1087,11 @@ export function CursoDetalleAlumnoPage() {
 function CondicionesAlumnoPanel({
   condiciones,
   certificado,
+  certEmiteAuto,
 }: {
   condiciones: MatriculaCondicionItem[];
   certificado: CertificadoRow | null;
+  certEmiteAuto: boolean;
 }) {
   const [descargando, setDescargando] = useState(false);
   const cumplidas = condiciones.filter((c) => c.cumplida).length;
@@ -1132,9 +1205,13 @@ function CondicionesAlumnoPanel({
       </header>
 
       {todasOk ? (
+        // DGG-277 · el mensaje de cierre distingue emisión automática (se emite y
+        // se descarga) de por gestión (gerencia lo emite y avisa) — así el panel
+        // no promete una descarga inmediata en cursos que no la tienen.
         <p className="text-sm text-emerald-700">
-          ¡Cumpliste todas las condiciones! Tu certificado va a estar disponible
-          en breve.
+          {certEmiteAuto
+            ? '¡Cumpliste todo! Tu certificado se está emitiendo — en un momento vas a poder descargarlo.'
+            : '¡Cumpliste todo! Vamos a emitir tu certificado y te avisamos apenas esté disponible.'}
         </p>
       ) : (
         <p className="text-sm text-brand-muted">
@@ -1190,12 +1267,14 @@ function NavNodo({
   sub,
   active,
   onClick,
+  alert = false,
 }: {
   icon: React.ReactNode;
   label: string;
   sub?: string;
   active: boolean;
   onClick: () => void;
+  alert?: boolean;
 }) {
   return (
     <button
@@ -1204,11 +1283,16 @@ function NavNodo({
         'flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition',
         active
           ? 'border-brand-cyan/30 bg-brand-cyan/10'
-          : 'border-slate-200 bg-white hover:border-brand-cyan/30 hover:bg-slate-50',
+          : alert
+            ? 'border-amber-300/70 bg-amber-50/60 hover:border-amber-400'
+            : 'border-slate-200 bg-white hover:border-brand-cyan/30 hover:bg-slate-50',
       )}
     >
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-cyan/10">
+      <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-cyan/10">
         {icon}
+        {alert && (
+          <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
+        )}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold text-brand-ink">

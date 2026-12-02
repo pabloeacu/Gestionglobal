@@ -32,6 +32,7 @@ import {
   Megaphone,
   Mail,
   KeyRound,
+  GraduationCap,
   Trash2,
   X,
   ArrowRight,
@@ -67,6 +68,7 @@ const TIPO_META: Record<string, TipoMeta> = {
   lexph_suscriptor:    { icon: Mail,          chip: 'bg-cyan-50 text-cyan-700'      },
   ddjj_credencial_lista: { icon: KeyRound,    chip: 'bg-cyan-50 text-cyan-700'      },
   credencial_ddjj_propuesta: { icon: KeyRound, chip: 'bg-cyan-50 text-cyan-700'     },
+  encuesta_pendiente_cert: { icon: GraduationCap, chip: 'bg-amber-50 text-amber-700' },
 };
 
 function metaFor(tipo: string): TipoMeta {
