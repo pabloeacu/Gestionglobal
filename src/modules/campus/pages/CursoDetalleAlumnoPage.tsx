@@ -972,29 +972,43 @@ export function CursoDetalleAlumnoPage() {
           {/* DGG-277 · "Estás a un paso": aparece SOLO cuando lo único que falta
               para el certificado es la encuesta. No bloquea; abre el nodo Encuesta.
               Copy según cert_emite_auto (descarga vs habilita emisión). Se oculta
-              si el alumno ya está en la encuesta. DGG-278: piel premium (PremiumBanner,
-              tono 'alto' = atención cálida), igual que los banners del portal. */}
+              si el alumno ya está en la encuesta. DGG-278-b (pedido Pablo): piel
+              premium pero con el AMARILLO predominando (fondo ámbar + texto oscuro =
+              máxima claridad), por ser un aviso alentador; mantiene el lenguaje de
+              marca (chamfer, Oswald MAYÚS, motivo triangular, glass). */}
           {soloFaltaEncuesta && nodoEfectivo.tipo !== 'encuesta' && (
-            <PremiumBanner
-              tone="alto"
-              icon={<Award size={20} />}
-              kicker="Estás a un paso de tu certificado"
-              title="Te queda solo la encuesta de satisfacción"
-              ariaLabel="Te falta la encuesta para tu certificado"
-              actions={
-                <button
-                  type="button"
-                  onClick={() => seleccionar({ tipo: 'encuesta' })}
-                  className={premiumCtaClass('alto')}
-                >
-                  <ClipboardList size={14} /> Completar la encuesta <ArrowRight size={14} />
-                </button>
-              }
+            <section
+              aria-label="Te falta la encuesta para tu certificado"
+              className="relative overflow-hidden gg-chamfer bg-gradient-to-br from-amber-200 via-amber-300 to-amber-400 p-4 text-brand-ink motion-safe:animate-fade-up sm:p-5"
             >
-              {certEmiteAuto
-                ? 'Son 2 minutos. Apenas la completes, tu certificado se emite y lo vas a poder descargar acá mismo.'
-                : 'Son 2 minutos. Es el último requisito: al completarla, habilitás la emisión de tu certificado y te avisamos cuando esté listo.'}
-            </PremiumBanner>
+              <TrianglesAccent position="top-right" size={132} tone="teal" density="rich" className="opacity-10 mix-blend-multiply" />
+              <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/40 blur-2xl" />
+              <div className="relative flex items-start gap-3">
+                <div className="grid h-11 w-11 shrink-0 place-items-center gg-chamfer-sm bg-white/50 text-amber-800 ring-1 ring-white/70">
+                  <Award size={20} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="kicker text-amber-900">Estás a un paso de tu certificado</p>
+                  <h3 className="font-display text-base uppercase leading-tight tracking-tight text-brand-ink sm:text-lg">
+                    Te queda solo la encuesta de satisfacción
+                  </h3>
+                  <p className="mt-1 text-sm text-brand-ink/80">
+                    {certEmiteAuto
+                      ? 'Son 2 minutos. Apenas la completes, tu certificado se emite y lo vas a poder descargar acá mismo.'
+                      : 'Son 2 minutos. Es el último requisito: al completarla, habilitás la emisión de tu certificado y te avisamos cuando esté listo.'}
+                  </p>
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() => seleccionar({ tipo: 'encuesta' })}
+                      className="inline-flex items-center justify-center gap-1.5 gg-chamfer-sm bg-brand-ink px-4 py-2 font-display text-xs uppercase tracking-wider text-white transition hover:bg-brand-night"
+                    >
+                      <ClipboardList size={14} /> Completar la encuesta <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
           )}
 
           {nodoEfectivo.tipo === 'programa' ? (
