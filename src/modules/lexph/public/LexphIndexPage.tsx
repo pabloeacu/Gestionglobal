@@ -2,7 +2,7 @@
 // R19: trae el feed completo de publicados y filtra por tipo/tema/búsqueda en memoria.
 // noindex mientras la web está en preview (se abre a indexación cuando Pablo lo decida).
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Search, Star } from 'lucide-react';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
@@ -203,6 +203,52 @@ export function LexphIndexPage() {
     setSoloNuevo(false);
   };
 
+  // Coachmark del filtro "Lo nuevo": globo tipo tour anclado al riel. Aparece cuando el riel
+  // entra en viewport; "Aplicar"/"Omitir" lo cierran por esta pasada (reaparece en la próxima),
+  // "No mostrar más" lo apaga para siempre (localStorage, por-dispositivo).
+  const railRef = useRef<HTMLDivElement>(null);
+  const [railInView, setRailInView] = useState(false);
+  const [coachPass, setCoachPass] = useState(false);
+  const [coachDone, setCoachDone] = useState(() => {
+    try {
+      return localStorage.getItem('lexph_lonuevo_coach') === 'off';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const el = railRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const e = entries[0];
+        if (!e) return;
+        setRailInView(e.isIntersecting);
+        if (!e.isIntersecting) setCoachPass(false); // se re-arma para la próxima pasada
+      },
+      { threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const hayNuevo = !!edicion && nuevos.length > 0;
+  const coachOpen = railInView && hayNuevo && !soloNuevo && !coachPass && !coachDone;
+  const aplicarLoNuevo = () => {
+    setSoloNuevo(true);
+    setTipo(null);
+    setTagSlug(null);
+    setQ('');
+    setCoachPass(true);
+  };
+  const apagarCoach = () => {
+    setCoachDone(true);
+    try {
+      localStorage.setItem('lexph_lonuevo_coach', 'off');
+    } catch {
+      /* almacenamiento no disponible: se omite la persistencia */
+    }
+  };
+
   return (
     <LexphPublicShell darkHero={false}>
       {status === 'loading' ? (
@@ -328,7 +374,7 @@ export function LexphIndexPage() {
           {!hasFilter && edicion && <LexphDigest edicion={edicion} />}
 
           {/* ---------- RIEL DE FILTROS (sticky bajo la nav fija de 80px) ---------- */}
-          <div className="sticky top-20 z-20 border-b border-slate-200 bg-white/92 backdrop-blur-md">
+          <div ref={railRef} className="sticky top-20 z-20 border-b border-slate-200 bg-white/92 backdrop-blur-md">
             <div className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-6 py-2.5">
               <RailTab active={!hasFilter} label="Todo" onClick={clearAll} />
               {edicion && nuevos.length > 0 && (
@@ -370,6 +416,46 @@ export function LexphIndexPage() {
                 />
               </div>
             </div>
+            {coachOpen && (
+              <div
+                role="dialog"
+                aria-label="Sugerencia: filtro Lo nuevo"
+                className="absolute left-6 top-full z-30 mt-2 w-[280px] max-w-[calc(100vw-32px)]"
+              >
+                <div className="absolute -top-1.5 left-10 h-3 w-3 rotate-45 border-l border-t border-slate-200 bg-white" />
+                <div className="lexph-chamfer-sm relative border border-slate-200 bg-white p-4 shadow-[0_20px_44px_-24px_rgb(var(--brand-night-rgb)/0.55)]">
+                  <p className="font-gg-display mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-brand-cyan">
+                    <Star size={12} strokeWidth={0} className="fill-brand-cyan" aria-hidden /> Lo nuevo
+                  </p>
+                  <p className="text-sm leading-snug text-brand-ink">
+                    Si sólo querés ver lo nuevo de esta edición, elegí este filtro.
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <button
+                      type="button"
+                      onClick={aplicarLoNuevo}
+                      className="lexph-cta lexph-cta-ink inline-flex items-center gap-1.5 bg-brand-cyan px-3.5 py-2 font-gg-display text-[12px] font-semibold uppercase tracking-[0.06em] text-white"
+                    >
+                      <Star size={12} strokeWidth={0} className="fill-white" aria-hidden /> Aplicar filtro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCoachPass(true)}
+                      className="font-gg-display text-[12px] font-semibold uppercase tracking-[0.06em] text-brand-muted transition hover:text-brand-ink"
+                    >
+                      Omitir
+                    </button>
+                    <button
+                      type="button"
+                      onClick={apagarCoach}
+                      className="ml-auto text-[11px] text-brand-muted/80 underline underline-offset-2 transition hover:text-brand-muted"
+                    >
+                      No mostrar más
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="mx-auto max-w-6xl px-6 py-12">
