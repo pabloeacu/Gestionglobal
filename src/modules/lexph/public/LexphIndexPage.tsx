@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Search } from 'lucide-react';
+import { ArrowRight, Search, Star } from 'lucide-react';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
 import { cn } from '@/lib/cn';
 import { foldText } from '@/lib/searchText';
@@ -43,6 +43,7 @@ export function LexphIndexPage() {
   const [tipo, setTipo] = useState<string | null>(null);
   const [tagSlug, setTagSlug] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [soloNuevo, setSoloNuevo] = useState(false);
   const [edicion, setEdicion] = useState<LexphEdicionActual | null>(null);
 
   useEffect(() => {
@@ -93,11 +94,12 @@ export function LexphIndexPage() {
     return m;
   }, [items]);
 
-  const hasFilter = tipo !== null || tagSlug !== null || q.trim() !== '';
+  const hasFilter = tipo !== null || tagSlug !== null || q.trim() !== '' || soloNuevo;
 
   const filtrados = useMemo(() => {
     const needle = foldText(q); // insensible a mayúsculas y acentos ("balcon" ↔ "balcón")
     return items.filter((a) => {
+      if (soloNuevo && !(edicion && a.edicion_id === edicion.id)) return false;
       if (tipo && a.tipo !== tipo) return false;
       if (tagSlug && !a.tags.some((t) => t.slug === tagSlug)) return false;
       if (needle) {
@@ -109,7 +111,7 @@ export function LexphIndexPage() {
       }
       return true;
     });
-  }, [items, tipo, tagSlug, q]);
+  }, [items, tipo, tagSlug, q, soloNuevo, edicion]);
 
   // --- Edición actual: privilegio absoluto + badge "Nuevo" + regla cap-6 (Pablo) ---
   // La nota DEBUTA en una edición (edicion_id) y se acumula/queda vigente para siempre.
@@ -122,12 +124,19 @@ export function LexphIndexPage() {
   const historicos = useMemo(() => items.filter((a) => !esNuevo(a)), [items, esNuevo]);
   // El badge "Nuevo" sólo aporta si hay contraste: si TODO es nuevo, no se marca.
   const marcarNuevos = nuevos.length > 0 && historicos.length > 0;
+  // Regla de Pablo: lo INTERNACIONAL nunca ocupa más relevancia que lo nacional en la portada
+  // curada (hero + "Lo último"), por un tema de aplicación. Orden estable que lo empuja al final.
+  const relevanciaTipo = (t: string) => (t === 'internacional' ? 1 : 0);
+  const nuevosCurados = useMemo(
+    () => [...nuevos].sort((a, b) => relevanciaTipo(a.tipo) - relevanciaTipo(b.tipo)),
+    [nuevos],
+  );
   // Universo del home sin filtro (regla de Pablo): la edición actual tiene privilegio; se
   // rellena con los históricos más recientes hasta 6; sólo pasa de 6 cuando todas son nuevas.
   const homeCap = Math.max(6, nuevos.length);
   const homeUniverse = useMemo(
-    () => (edicion ? [...nuevos, ...historicos].slice(0, homeCap) : items),
-    [edicion, nuevos, historicos, homeCap, items],
+    () => (edicion ? [...nuevosCurados, ...historicos].slice(0, homeCap) : items),
+    [edicion, nuevosCurados, historicos, homeCap, items],
   );
 
   // Vista curada (sin filtro): nota de tapa (= destacada de la edición) + secciones por tipo.
@@ -187,6 +196,7 @@ export function LexphIndexPage() {
     setTipo(null);
     setTagSlug(null);
     setQ('');
+    setSoloNuevo(false);
   };
 
   return (
@@ -317,6 +327,20 @@ export function LexphIndexPage() {
           <div className="sticky top-20 z-20 border-b border-slate-200 bg-white/92 backdrop-blur-md">
             <div className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-6 py-2.5">
               <RailTab active={!hasFilter} label="Todo" onClick={clearAll} />
+              {edicion && nuevos.length > 0 && (
+                <RailTab
+                  active={soloNuevo}
+                  label="Lo nuevo"
+                  star
+                  count={nuevos.length}
+                  onClick={() => {
+                    setSoloNuevo((v) => !v);
+                    setTipo(null);
+                    setTagSlug(null);
+                    setQ('');
+                  }}
+                />
+              )}
               {TIPOS.filter((t) => (counts[t.value] ?? 0) > 0).map((t) => (
                 <RailTab
                   key={t.value}
@@ -327,6 +351,7 @@ export function LexphIndexPage() {
                   onClick={() => {
                     setTipo(tipo === t.value ? null : t.value);
                     setTagSlug(null);
+                    setSoloNuevo(false);
                   }}
                 />
               ))}
@@ -495,12 +520,14 @@ function RailTab({
   active,
   label,
   dot,
+  star,
   count,
   onClick,
 }: {
   active: boolean;
   label: string;
   dot?: string;
+  star?: boolean;
   count?: number;
   onClick: () => void;
 }) {
@@ -515,7 +542,11 @@ function RailTab({
           : 'border-transparent text-brand-muted hover:text-brand-ink',
       )}
     >
-      {dot && <span className="h-[7px] w-[7px]" style={{ backgroundColor: dot }} />}
+      {star ? (
+        <Star size={12} strokeWidth={0} className="shrink-0 fill-brand-cyan" aria-hidden />
+      ) : (
+        dot && <span className="h-[7px] w-[7px]" style={{ backgroundColor: dot }} />
+      )}
       {label}
       {count != null && <span className="text-[11px] opacity-60">{count}</span>}
     </button>
