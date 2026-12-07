@@ -252,7 +252,7 @@ export function LexphIndexPage() {
   // La flecha del globo apunta al centro EXACTO del tab "Lo nuevo": se recalcula al abrir,
   // al redimensionar y al scrollear el riel en horizontal (mobile).
   const loNuevoRef = useRef<HTMLButtonElement>(null);
-  const [arrowLeft, setArrowLeft] = useState<number | null>(null);
+  const [coachPos, setCoachPos] = useState<{ cardLeft: number; cardW: number; arrow: number } | null>(null);
   useEffect(() => {
     if (!coachOpen) return;
     const measure = () => {
@@ -261,7 +261,12 @@ export function LexphIndexPage() {
       if (!tab || !wrap) return;
       const t = tab.getBoundingClientRect();
       const w = wrap.getBoundingClientRect();
-      setArrowLeft(t.left + t.width / 2 - w.left);
+      const center = t.left + t.width / 2 - w.left; // centro del tab, relativo al riel
+      const cardW = Math.min(280, w.width - 32);
+      // la card se clampa para no desbordar; la flecha sigue al tab (o se pega al borde de la card)
+      const cardLeft = Math.max(16, Math.min(center - 24, w.width - cardW - 16));
+      const arrow = Math.max(14, Math.min(center - cardLeft, cardW - 14));
+      setCoachPos({ cardLeft, cardW, arrow });
     };
     measure();
     const scroller = railRef.current?.querySelector('[data-rail-scroll]');
@@ -441,18 +446,19 @@ export function LexphIndexPage() {
                 />
               </div>
             </div>
-            {coachOpen && (
+            {coachOpen && coachPos && (
               <div
                 role="dialog"
                 aria-label="Sugerencia: filtro Lo nuevo"
-                style={arrowLeft != null ? { left: `${arrowLeft}px` } : undefined}
-                className={cn('absolute top-full z-30 mt-2', arrowLeft == null && 'left-24')}
+                style={{ left: `${coachPos.cardLeft}px`, width: `${coachPos.cardW}px` }}
+                className="absolute top-full z-30 mt-2"
               >
                 <div
                   aria-hidden
-                  className="absolute -top-[6px] left-0 h-3.5 w-3.5 -translate-x-1/2 rotate-45 border-l border-t border-brand-cyan/50 bg-brand-night"
+                  style={{ left: `${coachPos.arrow}px` }}
+                  className="absolute -top-[7px] h-3.5 w-3.5 -translate-x-1/2 rotate-45 border-l border-t border-brand-cyan/50 bg-brand-night"
                 />
-                <div className="lexph-chamfer-sm relative -left-6 w-[280px] max-w-[calc(100vw-32px)] border border-brand-cyan/40 bg-brand-night p-4 text-white shadow-[0_26px_55px_-16px_rgb(var(--brand-night-rgb)/0.9)]">
+                <div className="lexph-chamfer-sm border border-brand-cyan/40 bg-brand-night p-4 text-white shadow-[0_26px_55px_-16px_rgb(var(--brand-night-rgb)/0.9)]">
                   <p className="font-gg-display mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-cyan-light">
                     <Star size={12} strokeWidth={0} className="fill-brand-cyan-light" aria-hidden /> Lo nuevo
                   </p>
