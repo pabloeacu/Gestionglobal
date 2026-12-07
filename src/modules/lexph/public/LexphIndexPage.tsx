@@ -230,7 +230,7 @@ export function LexphIndexPage() {
     );
     io.observe(el);
     return () => io.disconnect();
-  }, []);
+  }, [status]); // el riel sólo existe cuando status === 'on'; re-engancha al montarse
   const hayNuevo = !!edicion && nuevos.length > 0;
   const coachOpen = railInView && hayNuevo && !soloNuevo && !coachPass && !coachDone;
   const aplicarLoNuevo = () => {
