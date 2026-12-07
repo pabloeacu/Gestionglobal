@@ -249,6 +249,30 @@ export function LexphIndexPage() {
     }
   };
 
+  // La flecha del globo apunta al centro EXACTO del tab "Lo nuevo": se recalcula al abrir,
+  // al redimensionar y al scrollear el riel en horizontal (mobile).
+  const loNuevoRef = useRef<HTMLButtonElement>(null);
+  const [arrowLeft, setArrowLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!coachOpen) return;
+    const measure = () => {
+      const tab = loNuevoRef.current;
+      const wrap = railRef.current;
+      if (!tab || !wrap) return;
+      const t = tab.getBoundingClientRect();
+      const w = wrap.getBoundingClientRect();
+      setArrowLeft(t.left + t.width / 2 - w.left);
+    };
+    measure();
+    const scroller = railRef.current?.querySelector('[data-rail-scroll]');
+    window.addEventListener('resize', measure);
+    scroller?.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      window.removeEventListener('resize', measure);
+      scroller?.removeEventListener('scroll', measure);
+    };
+  }, [coachOpen]);
+
   return (
     <LexphPublicShell darkHero={false}>
       {status === 'loading' ? (
@@ -375,10 +399,11 @@ export function LexphIndexPage() {
 
           {/* ---------- RIEL DE FILTROS (sticky bajo la nav fija de 80px) ---------- */}
           <div ref={railRef} className="sticky top-20 z-20 border-b border-slate-200 bg-white/92 backdrop-blur-md">
-            <div className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-6 py-2.5">
+            <div data-rail-scroll className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-6 py-2.5">
               <RailTab active={!hasFilter} label="Todo" onClick={clearAll} />
               {edicion && nuevos.length > 0 && (
                 <RailTab
+                  btnRef={loNuevoRef}
                   active={soloNuevo}
                   label="Lo nuevo"
                   star
@@ -420,35 +445,39 @@ export function LexphIndexPage() {
               <div
                 role="dialog"
                 aria-label="Sugerencia: filtro Lo nuevo"
-                className="absolute left-6 top-full z-30 mt-2 w-[280px] max-w-[calc(100vw-32px)]"
+                style={arrowLeft != null ? { left: `${arrowLeft}px` } : undefined}
+                className={cn('absolute top-full z-30 mt-2', arrowLeft == null && 'left-24')}
               >
-                <div className="absolute -top-1.5 left-10 h-3 w-3 rotate-45 border-l border-t border-slate-200 bg-white" />
-                <div className="lexph-chamfer-sm relative border border-slate-200 bg-white p-4 shadow-[0_20px_44px_-24px_rgb(var(--brand-night-rgb)/0.55)]">
-                  <p className="font-gg-display mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-brand-cyan">
-                    <Star size={12} strokeWidth={0} className="fill-brand-cyan" aria-hidden /> Lo nuevo
+                <div
+                  aria-hidden
+                  className="absolute -top-[6px] left-0 h-3.5 w-3.5 -translate-x-1/2 rotate-45 border-l border-t border-brand-cyan/50 bg-brand-night"
+                />
+                <div className="lexph-chamfer-sm relative -left-6 w-[280px] max-w-[calc(100vw-32px)] border border-brand-cyan/40 bg-brand-night p-4 text-white shadow-[0_26px_55px_-16px_rgb(var(--brand-night-rgb)/0.9)]">
+                  <p className="font-gg-display mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-cyan-light">
+                    <Star size={12} strokeWidth={0} className="fill-brand-cyan-light" aria-hidden /> Lo nuevo
                   </p>
-                  <p className="text-sm leading-snug text-brand-ink">
+                  <p className="text-sm leading-snug text-white/90">
                     Si sólo querés ver lo nuevo de esta edición, elegí este filtro.
                   </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
                     <button
                       type="button"
                       onClick={aplicarLoNuevo}
-                      className="lexph-cta lexph-cta-ink inline-flex items-center gap-1.5 bg-brand-cyan px-3.5 py-2 font-gg-display text-[12px] font-semibold uppercase tracking-[0.06em] text-white"
+                      className="lexph-cta inline-flex items-center gap-1.5 bg-brand-cyan px-3.5 py-2 font-gg-display text-[12px] font-semibold uppercase tracking-[0.06em] text-white"
                     >
                       <Star size={12} strokeWidth={0} className="fill-white" aria-hidden /> Aplicar filtro
                     </button>
                     <button
                       type="button"
                       onClick={() => setCoachPass(true)}
-                      className="font-gg-display text-[12px] font-semibold uppercase tracking-[0.06em] text-brand-muted transition hover:text-brand-ink"
+                      className="font-gg-display text-[12px] font-semibold uppercase tracking-[0.06em] text-white/70 transition hover:text-white"
                     >
                       Omitir
                     </button>
                     <button
                       type="button"
                       onClick={apagarCoach}
-                      className="ml-auto text-[11px] text-brand-muted/80 underline underline-offset-2 transition hover:text-brand-muted"
+                      className="ml-auto text-[11px] text-white/55 underline underline-offset-2 transition hover:text-white/85"
                     >
                       No mostrar más
                     </button>
@@ -613,6 +642,7 @@ function RailTab({
   star,
   count,
   onClick,
+  btnRef,
 }: {
   active: boolean;
   label: string;
@@ -620,9 +650,11 @@ function RailTab({
   star?: boolean;
   count?: number;
   onClick: () => void;
+  btnRef?: React.Ref<HTMLButtonElement>;
 }) {
   return (
     <button
+      ref={btnRef}
       type="button"
       onClick={onClick}
       className={cn(
