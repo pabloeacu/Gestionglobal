@@ -1,4 +1,6 @@
--- 0760 · DGG-262 — Difusión del newsletter LexPH por RÁFAGA SES + prioridad + VIP-first.
+-- 0766 · DGG-262 (LexPH) — Difusión del newsletter LexPH por RÁFAGA SES + prioridad + VIP-first.
+-- Renumerada de 0760 → 0766 por colisión de número (ya existía 0760_rebotes_widget…);
+-- el próximo libre al 07-12 es 0766. Ver knowledge-base/FRONTERA_SESIONES.md.
 -- Patrón definido por Pablo (2026-12-07): el newsletter tiene fecha y no puede "ponerse viejo",
 -- así que (a) sale por SES en ráfaga (no goteo), gobernado por el cap de warm-up del dispatcher
 -- (public.ses_warmup_cap_hoy); (b) toma prioridad por delante del resto del marketing; (c) ciertos
