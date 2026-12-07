@@ -308,7 +308,21 @@ export interface ListTramitesParams {
   offset?: number;
 }
 
-interface RawListRow extends TramiteRow {
+// E-GG-326 · El generador nuevo (supabase CLI 3.5.0) emite las *computed columns*
+// de PostgREST (cobro_pendiente, cobro_estado, comprobante_pendiente,
+// posible_duplicado, tramite_tiene_deuda) dentro de `tramites.Row` como
+// requeridas (`string|null` / `boolean|null`). Acá las re-declaramos OPCIONALES
+// porque sólo vienen en el SELECT de listTramites; las omitimos de la base para
+// que la re-declaración opcional no choque (TS2430 opcional-vs-requerida).
+interface RawListRow
+  extends Omit<
+    TramiteRow,
+    | 'cobro_pendiente'
+    | 'cobro_estado'
+    | 'comprobante_pendiente'
+    | 'posible_duplicado'
+    | 'tramite_tiene_deuda'
+  > {
   administraciones: { id: string; nombre: string } | null;
   consorcios: { id: string; nombre: string } | null;
   asignado: { id: string; full_name: string | null } | null;

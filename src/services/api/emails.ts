@@ -179,7 +179,10 @@ export interface TemplatePatch {
   reply_to?: string | null;
   descripcion?: string | null;
   activo?: boolean;
-  variables?: Json;
+  // Columna jsonb NOT NULL → el generador (supabase CLI 3.5.0) la tipa
+  // `NonNullable<Json>` en el Update. `NonNullable<Json>` es asignable a `Json`,
+  // así que este contrato aguanta aunque el generador vuelva a tiparla laxa. E-GG-326.
+  variables?: NonNullable<Json>;
 }
 
 export async function updateTemplate(
