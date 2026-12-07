@@ -190,7 +190,11 @@ export function LexphIndexPage() {
       ? tipoMeta(tipo).plural
       : tagSlug
         ? materias.find((m) => m.slug === tagSlug)?.nombre ?? 'Resultados'
-        : `Resultados para “${q.trim()}”`;
+        : q.trim()
+          ? `Resultados para “${q.trim()}”`
+          : soloNuevo
+            ? 'Lo nuevo de esta edición'
+            : 'Resultados';
 
   const clearAll = () => {
     setTipo(null);
