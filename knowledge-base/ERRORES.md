@@ -7451,3 +7451,37 @@ El fix original de E-GG-306 clasificó el carril transaccional por `prioridad <=
 - **Verificado:** e2e con admin NO-NULL (BEGIN/RAISE rollback) → `mail_encolado=1`; 4 mails
   reales en cola con el copy auto/gestión correcto (1 ya `sent`).
 - **Fecha / módulo:** 2026-12-02 · DGG-277 · `matricula_avisar_encuesta_pendiente` · mig 0765.
+
+## E-GG-326 · Regenerar los types de Supabase rompía el build (drift del generador sin pin)
+- **Síntoma:** prod verde con el `src/types/database.ts` committeado, PERO al correr
+  `scripts/generate-types.sh` (p.ej. tras una migración) + `npm run build`, `tsc --noEmit`
+  rompía con 4 errores de tipos en 3 archivos (`comunicaciones.ts` 118/140, `emails.ts` 191,
+  `tramites.ts` 311). Deuda latente: sólo saltaba al regenerar, no en el deploy vigente.
+- **Causa raíz:** el script usaba `npx --yes supabase gen types` **sin pin de versión** → cada
+  corrida bajaba el "latest" del CLI. El `database.ts` committeado se generó con un CLI VIEJO; el
+  CLI actual (3.5.0) cambió el formato de salida en dos cosas: (1) las columnas `jsonb` **NOT
+  NULL** se tipan `NonNullable<Json>` (antes `Json`), y (2) las *computed columns* de PostgREST
+  (`cobro_estado`, `cobro_pendiente`, `comprobante_pendiente`, `posible_duplicado`,
+  `tramite_tiene_deuda`) ahora se emiten **dentro de `tramites.Row`** como requeridas. (1) rompía
+  los casts `as unknown as Json` a campos jsonb de Insert/Update; (2) chocaba con la interfaz
+  hand-written `RawListRow extends TramiteRow`, que re-declaraba esas columnas como OPCIONALES
+  (TS2430 opcional-vs-requerida). `cobro_estado` es un campo legítimo de TRÁMITES — no tiene nada
+  que ver con el chunk de newsletter que destapó el drift.
+- **Fix (hygiene de tipos, CERO cambio de runtime):** se eligió **adoptar el generador nuevo** (no
+  pinear al viejo) porque es forward-compatible y los tipos quedan más precisos, y el cascade
+  medido (whole-project `tsc`) era de sólo 4 sitios. (a) `scripts/generate-types.sh` **pinea**
+  `supabase@3.5.0` (`SUPABASE_CLI_VERSION`, overridable) → regenerar es determinista. (b) se
+  regeneró `database.ts` con ese CLI. (c) 4 fixes type-only: casts a `NonNullable<Json>` en
+  `comunicaciones.ts` (audiencia) y el campo `TemplatePatch.variables` en `emails.ts`
+  (`NonNullable<Json>` es asignable también a `Json`, así que aguanta si el generador vuelve a
+  tiparlo laxo); y `RawListRow` ahora hace `Omit<TramiteRow, computed cols>` para que sus
+  re-declaraciones opcionales no choquen. `mapRaw` y los payloads quedaron intactos.
+- **Prevención:** NUNCA dejar `npx --yes <tool>` sin pin para generación de artefactos
+  versionados — pinear la versión para que la salida sea determinista (regla 6). Si se bumpea el
+  CLI a propósito: regenerar, reconciliar lo que rompa y dejar build verde en el mismo chunk.
+- **Verificado:** `npm run build` (tsc+vite) verde; re-correr el script pineado produce un
+  `database.ts` **byte-idéntico** (regeneración = no-op determinista, cero drift); `tsc --noEmit`
+  exit 0. Cambio 100% type-only (`type`/`as`/`interface`, borrados en build) → JS emitido idéntico,
+  sin prueba en vivo aplicable (rama no desplegada + runtime inalterado; ver reporte de cierre).
+- **Fecha / módulo:** 2026-12-07 · `scripts/generate-types.sh` · `src/types/database.ts` ·
+  `src/services/api/{comunicaciones,emails,tramites}.ts` · supabase CLI 3.5.0.

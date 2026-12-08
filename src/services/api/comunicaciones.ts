@@ -115,7 +115,10 @@ export async function crearComunicacion(
     cta_label: input.cta_label ?? null,
     cta_url: input.cta_url ?? null,
     imagen_url: input.imagen_url ?? null,
-    audiencia: input.audiencia as unknown as Json,
+    // `audiencia` es columna jsonb NOT NULL → el generador (supabase CLI 3.5.0)
+    // la tipa `NonNullable<Json>`. Casteamos a ese tipo (asignable también a `Json`
+    // si el generador volviera a tiparla laxa). E-GG-326.
+    audiencia: input.audiencia as unknown as NonNullable<Json>,
     canal_banner: input.canal_banner,
     canal_email: input.canal_email,
     canal_push: input.canal_push,
@@ -144,7 +147,7 @@ export async function actualizarComunicacion(
     ...(patch.cta_label !== undefined && { cta_label: patch.cta_label ?? null }),
     ...(patch.cta_url !== undefined && { cta_url: patch.cta_url ?? null }),
     ...(patch.imagen_url !== undefined && { imagen_url: patch.imagen_url ?? null }),
-    ...(patch.audiencia !== undefined && { audiencia: patch.audiencia as unknown as Json }),
+    ...(patch.audiencia !== undefined && { audiencia: patch.audiencia as unknown as NonNullable<Json> }),
     ...(patch.canal_banner !== undefined && { canal_banner: patch.canal_banner }),
     ...(patch.canal_email !== undefined && { canal_email: patch.canal_email }),
     ...(patch.canal_push !== undefined && { canal_push: patch.canal_push }),
