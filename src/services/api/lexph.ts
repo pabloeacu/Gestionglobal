@@ -428,9 +428,24 @@ export interface LexphUltimoEnvio {
 }
 export async function getUltimoEnvioNewsletter(): Promise<ApiResponse<LexphUltimoEnvio[]>> {
   try {
-    const { data, error } = await supabase.rpc('lexph_ultimo_envio_newsletter');
-    if (error) throw error;
-    return ok((data ?? []) as unknown as LexphUltimoEnvio[]);
+    // PostgREST corta en db-max-rows (1000) por request y la RPC devuelve ~12.960
+    // filas → paginamos por .range() hasta agotar (mismo patrón que listSuscriptores).
+    // La RPC trae ORDER BY email_norm estable para que los rangos no se solapen.
+    // (El e2e directo por SQL NO tiene este tope; el truncado sólo aparece vía API,
+    // por eso lo cazó la prueba en vivo del CSV — E-GG-327.)
+    const PAGE = 1000;
+    const MAX = 100000;
+    const all: LexphUltimoEnvio[] = [];
+    for (let from = 0; from <= MAX; from += PAGE) {
+      const { data, error } = await supabase
+        .rpc('lexph_ultimo_envio_newsletter')
+        .range(from, from + PAGE - 1);
+      if (error) throw error;
+      const chunk = (data ?? []) as unknown as LexphUltimoEnvio[];
+      all.push(...chunk);
+      if (chunk.length < PAGE) break;
+    }
+    return ok(all);
   } catch (e) {
     const err = toApiError(e);
     return fail(err.code, err.message, err.details);

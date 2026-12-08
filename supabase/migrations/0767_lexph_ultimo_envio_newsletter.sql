@@ -31,8 +31,12 @@
 --
 -- RPC de SÓLO lectura, staff-only (R12). sent_emails es staff-select por RLS;
 -- acá agrega sobre TODO el log bajo SECURITY DEFINER, así que el gate is_staff
--- es explícito y devuelve 0 filas a no-staff (sin fuga). EXPLAIN ANALYZE: 62ms /
+-- es explícito y devuelve 0 filas a no-staff (sin fuga). EXPLAIN ANALYZE: ~65ms /
 -- 12.960 grupos, bajo el umbral de R11. No inserta en ninguna tabla → no R17.
+--
+-- IMPORTANTE (PostgREST db-max-rows=1000): devuelve ~12.960 filas, pero el API
+-- las corta en 1000 por request → el front DEBE paginar por .range() hasta
+-- agotar (getUltimoEnvioNewsletter). Por eso el ORDER BY determinista de abajo.
 
 -- R16: firma nueva; DROP preventivo para no dejar overloads si se re-corre.
 DROP FUNCTION IF EXISTS public.lexph_ultimo_envio_newsletter();
@@ -56,7 +60,11 @@ BEGIN
     FROM public.sent_emails se
     WHERE se.template_slug LIKE 'lexph-newsletter%'
       AND se.template_slug NOT LIKE '%-preview'   -- los previews van sólo a Pablo
-    GROUP BY lower(btrim(se.to_email));
+    GROUP BY lower(btrim(se.to_email))
+    -- Orden ESTABLE obligatorio: son ~13k grupos y PostgREST corta en
+    -- db-max-rows (1000) por request → el front pagina por .range(). Sin un
+    -- ORDER BY determinista, las páginas se solaparían/saltearían filas.
+    ORDER BY lower(btrim(se.to_email));
 END;
 $$;
 
@@ -65,6 +73,16 @@ $$;
 REVOKE ALL ON FUNCTION public.lexph_ultimo_envio_newsletter() FROM public;
 REVOKE ALL ON FUNCTION public.lexph_ultimo_envio_newsletter() FROM anon;
 GRANT EXECUTE ON FUNCTION public.lexph_ultimo_envio_newsletter() TO authenticated;
+
+-- R11: índice parcial COVERING (grupo + enviado_at) para el filtro + GROUP BY +
+-- ORDER BY. Sin esto la RPC hace seq scan de TODA sent_emails (que crece miles
+-- por edición → el EXPLAIN ya rozaba 190ms y escalaría sobre 200ms). Con el índice
+-- el plan es index-only ordenado por email_norm (sirve también el ORDER BY, sin
+-- Sort aparte). Partial + expresiones inmutables (lower/btrim, LIKE con constante).
+CREATE INDEX IF NOT EXISTS sent_emails_lexph_newsletter_email_idx
+  ON public.sent_emails (lower(btrim(to_email)), enviado_at)
+  WHERE template_slug LIKE 'lexph-newsletter%'
+    AND template_slug NOT LIKE '%-preview';
 
 COMMENT ON FUNCTION public.lexph_ultimo_envio_newsletter() IS
   'E-GG-327 · staff-only. email_norm -> última edición del newsletter enviada '
