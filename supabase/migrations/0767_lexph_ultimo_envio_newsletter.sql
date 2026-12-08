@@ -87,6 +87,7 @@ CREATE INDEX IF NOT EXISTS sent_emails_lexph_newsletter_email_idx
 COMMENT ON FUNCTION public.lexph_ultimo_envio_newsletter() IS
   'E-GG-327 · staff-only. email_norm -> última edición del newsletter enviada '
   '(max enviado_at de sent_emails con template_slug lexph-newsletter% excluyendo '
-  'los previews %-preview). Fuente real de "Último envío" del panel de '
+  'los previews %-preview), ordenado por email_norm para que el front pagine por '
+  '.range() (PostgREST corta en 1000). Fuente real de "Último envío" del panel de '
   'suscriptores; last_email_at es sólo el cooldown del opt-in y queda NULL para '
   'quien no re-pidió la confirmación.';
