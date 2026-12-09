@@ -51,6 +51,7 @@ import {
   type MejorNotaExamen,
 } from '@/services/api/campus';
 import { generateCertificadoPdf } from '../lib/generateCertificadoPdf';
+import { abrirArchivoProtegido } from '@/lib/storageUrls';
 import { AsignarAlumnoDrawer } from './AsignarAlumnoDrawer';
 import { CertificadoPreviewModal } from './CertificadoPreviewModal';
 import { CertificadoExternoButton } from './CertificadoExternoButton';
@@ -279,7 +280,7 @@ export function GestionMatriculasTab({ data }: { data: CursoDetalle }) {
     // NO regenerar un diploma de marca Gestión Global.
     if (cert.emisor_externo) {
       if (cert.pdf_storage_path) {
-        window.open(cert.pdf_storage_path, '_blank', 'noopener,noreferrer');
+        await abrirArchivoProtegido(cert.pdf_storage_path);
       } else {
         toast.error('No hay PDF cargado para este certificado externo');
       }
@@ -310,7 +311,7 @@ export function GestionMatriculasTab({ data }: { data: CursoDetalle }) {
     // DGG-279: externo → abrir el PDF real (no hay esquema GG que previsualizar).
     if (cert.emisor_externo) {
       if (cert.pdf_storage_path) {
-        window.open(cert.pdf_storage_path, '_blank', 'noopener,noreferrer');
+        await abrirArchivoProtegido(cert.pdf_storage_path);
       } else {
         toast.error('No hay PDF cargado para este certificado externo');
       }

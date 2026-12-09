@@ -29,6 +29,7 @@ import {
   type CertificadoRow,
 } from '@/services/api/campus';
 import { generateCertificadoPdf } from '../lib/generateCertificadoPdf';
+import { abrirArchivoProtegido } from '@/lib/storageUrls';
 
 export function MisCertificadosSection() {
   const [certs, setCerts] = useState<CertificadoRow[]>([]);
@@ -53,7 +54,7 @@ export function MisCertificadosSection() {
       // adjunto, NO regenerar un diploma de marca Gestión Global.
       if (c.emisor_externo) {
         if (c.pdf_storage_path) {
-          window.open(c.pdf_storage_path, '_blank', 'noopener,noreferrer');
+          await abrirArchivoProtegido(c.pdf_storage_path);
           void marcarCertDescargadoAlumno(c.id);
           toast.success('¡Abrimos tu certificado!');
         } else {

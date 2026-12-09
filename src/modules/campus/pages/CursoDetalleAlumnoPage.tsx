@@ -57,6 +57,7 @@ import {
   type ProgresoResumen,
 } from '@/services/api/campus';
 import { generateCertificadoPdf } from '../lib/generateCertificadoPdf';
+import { abrirArchivoProtegido } from '@/lib/storageUrls';
 import { ClasePlayer } from '../components/ClasePlayer';
 import { ExamenRunner } from '../components/ExamenRunner';
 import { ProgresoBar } from '../components/ProgresoBar';
@@ -1116,7 +1117,7 @@ function CondicionesAlumnoPanel({
       // NO regenerar un diploma de marca Gestión Global.
       if (certificado.emisor_externo) {
         if (certificado.pdf_storage_path) {
-          window.open(certificado.pdf_storage_path, '_blank', 'noopener,noreferrer');
+          await abrirArchivoProtegido(certificado.pdf_storage_path);
           void marcarCertDescargadoAlumno(certificado.id);
         } else {
           toast.error('No encontramos el archivo de tu certificado');

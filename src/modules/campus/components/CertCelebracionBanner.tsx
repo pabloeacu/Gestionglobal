@@ -35,6 +35,7 @@ import {
   type CertCelebrarItem,
 } from '@/services/api/campus';
 import { generateCertificadoPdf } from '../lib/generateCertificadoPdf';
+import { abrirArchivoProtegido } from '@/lib/storageUrls';
 
 interface Props {
   /**
@@ -77,7 +78,7 @@ export function CertCelebracionBanner({ cursoId }: Props) {
       // NO regenerar un diploma de marca Gestión Global.
       if (r.data.emisor_externo) {
         if (r.data.pdf_storage_path) {
-          window.open(r.data.pdf_storage_path, '_blank', 'noopener,noreferrer');
+          await abrirArchivoProtegido(r.data.pdf_storage_path);
           void marcarCertDescargadoAlumno(item.cert_id);
           await marcarCelebracionVista(item.cert_id);
           setItems((prev) => prev.filter((x) => x.cert_id !== item.cert_id));
