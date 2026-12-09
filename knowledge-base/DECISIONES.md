@@ -9611,3 +9611,27 @@ cliente en prod en el estado exacto del copy nuevo (el único trámite DDJJ es d
 credencial publicada → estado 'asignada'); verificado por build + revisión de lógica (no por captura en
 vivo, para no fabricar estado ni role-swappear la cuenta en vivo por un cambio de copy). H3 (bienvenida
 automática a cliente nuevo con email) queda como comportamiento de plataforma, sin cambio.
+
+## DGG-279 · Entrega de certificado EXTERNO — cursos que certifica un tercero (GESTAR) (2026-12-09, migs 0772-0777)
+
+Pablo: el curso **RPA (CABA)** lo certifica **GESTAR** (entidad con convenio), no GG — a diferencia
+de Fundplata, que autoriza a GG a emitir cert propio. `cursos.cert_emite_auto=false`. El alumno egresaba
+pero quedaba en el banner `EgresadosSinCert` sin forma de resolverlo, porque TODO el circuito
+post-graduación (banner, 30 días de gracia, cierre del trámite) se dispara sólo al crear una fila en
+`certificados`, y GG no emitía ninguna.
+
+**Decisión — solución 100% aditiva (reusa la maquinaria probada):**
+- **Modelo:** `cursos.cert_entidad_externa text` (NULL=emite GG; 'GESTAR'=tercero) + `certificados.emisor_externo`.
+- **RPC `cert_externo_entregar`:** inserta la fila externa (código `EXT-`, PDF de GESTAR en `pdf_storage_path`,
+  `emitido_at`=fecha REAL de entrega = la columna que miran los agentes de cierre), ancla la gracia, manda el
+  mail dedicado `certificado-externo-entregado` (admin_id=NULL, E-GG-325) y deja la línea `diploma_emitido`.
+- **El agente de cierre** (`private.agente_cierre_detectar`) tenía un allowlist de curso por `servicio.codigo`
+  que EXCLUÍA a RPA CABA (`rpa_actualizacion`) → se le sumó ese código (único gate; Pablo #4).
+- **Los certs externos NO se verifican por GG** (decisión de Pablo "el verificador es de GG"): `verificar_certificado`
+  devuelve `no_encontrado` para externos, el mail no lleva código/verificador, y el front oculta "Verificar"/código
+  en todas las superficies. GG entrega + da acceso al campus; la autenticidad la respalda GESTAR.
+- **Guards** en `emitir_certificado` y `regenerar_certificado` (RAISE sobre cursos/certs externos — no mintear
+  un cert GG falso por fuera de la UI). **3 "puertas"** (pestaña Alumnos, banner, trámite) con `CertificadoExternoButton`.
+- **Backfill:** Sanclaudio (14/10, directo sin notificar; trámite ya cerrado) + Baldonccini (hoy, vía RPC con mail+push).
+- **Auditoría §6** (recon + pase adversarial) + **prueba en vivo** (gerencia + verifier público) → 2 bugs cazados
+  y fixeados in-chunk (E-GG-328: signed-URL del bucket privado + nodo cert sin gatear). Ver `project_cert_externo_gestar`.
