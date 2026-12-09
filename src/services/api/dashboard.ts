@@ -95,6 +95,9 @@ export interface EgresadoSinCertRow {
   curso_titulo: string | null;
   alumno_nombre: string;
   egreso_desde: string; // ISO
+  // DGG-279: si el curso lo certifica un tercero (p.ej. 'GESTAR'), el banner
+  // ofrece "Certificado entregado" en la línea; si es NULL, es un cert que emite GG.
+  cert_entidad_externa: string | null;
 }
 
 export async function fetchEgresadosSinCert(): Promise<

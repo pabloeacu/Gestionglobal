@@ -1189,6 +1189,7 @@ export type Database = {
           created_at: string
           curso_id: string | null
           descargado_alumno_at: string | null
+          emisor_externo: string | null
           emitido_at: string
           enviado_email_at: string | null
           esquema_snapshot: Json | null
@@ -1215,6 +1216,7 @@ export type Database = {
           created_at?: string
           curso_id?: string | null
           descargado_alumno_at?: string | null
+          emisor_externo?: string | null
           emitido_at?: string
           enviado_email_at?: string | null
           esquema_snapshot?: Json | null
@@ -1240,6 +1242,7 @@ export type Database = {
           created_at?: string
           curso_id?: string | null
           descargado_alumno_at?: string | null
+          emisor_externo?: string | null
           emitido_at?: string
           enviado_email_at?: string | null
           esquema_snapshot?: Json | null
@@ -3372,6 +3375,7 @@ export type Database = {
           banner_url: string | null
           categoria: string | null
           cert_emite_auto: boolean
+          cert_entidad_externa: string | null
           cert_esquema_id: string | null
           created_at: string
           created_by: string | null
@@ -3411,6 +3415,7 @@ export type Database = {
           banner_url?: string | null
           categoria?: string | null
           cert_emite_auto?: boolean
+          cert_entidad_externa?: string | null
           cert_esquema_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -3449,6 +3454,7 @@ export type Database = {
           banner_url?: string | null
           categoria?: string | null
           cert_emite_auto?: boolean
+          cert_entidad_externa?: string | null
           cert_esquema_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -10267,6 +10273,15 @@ export type Database = {
         Args: { p_cert_id: string }
         Returns: undefined
       }
+      cert_externo_entregar: {
+        Args: {
+          p_matricula_id: string
+          p_pdf_url: string
+          p_fecha_entrega?: string
+          p_emisor?: string
+        }
+        Returns: string
+      }
       cert_marcar_descarga_alumno: {
         Args: { p_cert_id: string }
         Returns: undefined
@@ -10992,6 +11007,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: {
           alumno_nombre: string
+          cert_entidad_externa: string | null
           curso_id: string
           curso_titulo: string
           egreso_desde: string
@@ -13126,6 +13142,10 @@ export type Database = {
           p_observaciones?: string
           p_tramite_id: string
         }
+        Returns: Json
+      }
+      tramite_cert_externo_pendiente: {
+        Args: { p_tramite_id: string }
         Returns: Json
       }
       tramite_ddjj_comunicar_presentacion: {

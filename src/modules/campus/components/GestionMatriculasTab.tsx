@@ -53,6 +53,7 @@ import {
 import { generateCertificadoPdf } from '../lib/generateCertificadoPdf';
 import { AsignarAlumnoDrawer } from './AsignarAlumnoDrawer';
 import { CertificadoPreviewModal } from './CertificadoPreviewModal';
+import { CertificadoExternoButton } from './CertificadoExternoButton';
 import { ConstanciaModal } from './ConstanciaModal';
 import { RegistrarPagoModal } from './RegistrarPagoModal';
 import type { CertificadoParaPdf } from '@/services/api/campus';
@@ -274,6 +275,16 @@ export function GestionMatriculasTab({ data }: { data: CursoDetalle }) {
   }
 
   async function onDescargar(cert: CertificadoRow) {
+    // DGG-279: diploma de entidad externa (GESTAR) → abrir el PDF real adjunto,
+    // NO regenerar un diploma de marca Gestión Global.
+    if (cert.emisor_externo) {
+      if (cert.pdf_storage_path) {
+        window.open(cert.pdf_storage_path, '_blank', 'noopener,noreferrer');
+      } else {
+        toast.error('No hay PDF cargado para este certificado externo');
+      }
+      return;
+    }
     try {
       const esquema = await resolverEsquemaParaCert(cert);
       await generateCertificadoPdf(
@@ -296,6 +307,15 @@ export function GestionMatriculasTab({ data }: { data: CursoDetalle }) {
   // Abre el preview cargando el esquema del cert (snapshot persistido o,
   // en su defecto, el del curso actual).
   async function abrirPreview(cert: CertificadoRow) {
+    // DGG-279: externo → abrir el PDF real (no hay esquema GG que previsualizar).
+    if (cert.emisor_externo) {
+      if (cert.pdf_storage_path) {
+        window.open(cert.pdf_storage_path, '_blank', 'noopener,noreferrer');
+      } else {
+        toast.error('No hay PDF cargado para este certificado externo');
+      }
+      return;
+    }
     const esquema = await resolverEsquemaParaCert(cert);
     setPreviewEsquema(esquema);
     setPreviewCert(certificadoParaPdf(cert));
@@ -784,19 +804,23 @@ export function GestionMatriculasTab({ data }: { data: CursoDetalle }) {
                         </a>
                         {/* DGG-152 · sólo gerencia (este tab lo es): regenera el
                             certificado con los datos actuales de la ficha. */}
-                        <button
-                          onClick={() => void onRegenerar(m)}
-                          disabled={regenerando === m.id}
-                          title="Regenerar con los datos actuales de la ficha (corrige nombres mal cargados). Mantiene el mismo código y fecha de emisión."
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-cyan hover:underline disabled:opacity-50"
-                        >
-                          {regenerando === m.id ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <RefreshCw size={13} />
-                          )}
-                          Regenerar
-                        </button>
+                        {/* DGG-279: los externos no se regeneran (borraría el PDF
+                            de GESTAR y estamparía un diploma GG falso). */}
+                        {!cert.emisor_externo && (
+                          <button
+                            onClick={() => void onRegenerar(m)}
+                            disabled={regenerando === m.id}
+                            title="Regenerar con los datos actuales de la ficha (corrige nombres mal cargados). Mantiene el mismo código y fecha de emisión."
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-cyan hover:underline disabled:opacity-50"
+                          >
+                            {regenerando === m.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <RefreshCw size={13} />
+                            )}
+                            Regenerar
+                          </button>
+                        )}
                       </div>
                       {/* DGG-119: trazabilidad de la emisión — cuándo, a qué
                           casilla fue el mail, y si el alumno ya lo descargó. */}
@@ -823,19 +847,32 @@ export function GestionMatriculasTab({ data }: { data: CursoDetalle }) {
                   ) : (
                     todasOk && (
                       <div className="mt-3">
-                        <Button
-                          variant="tonal"
-                          className="text-xs"
-                          disabled={emitiendo === m.id}
-                          onClick={() => void onEmitir(m.id)}
-                        >
-                          {emitiendo === m.id ? (
-                            <Loader2 size={13} className="animate-spin" />
-                          ) : (
-                            <Award size={13} />
-                          )}
-                          Emitir certificado
-                        </Button>
+                        {data.curso.cert_entidad_externa ? (
+                          // DGG-279: curso con certificación de tercero (p.ej. GESTAR):
+                          // gerencia REGISTRA la entrega (no emite un cert GG).
+                          <CertificadoExternoButton
+                            matriculaId={m.id}
+                            emisor={data.curso.cert_entidad_externa}
+                            alumnoNombre={m.alumno_nombre ?? undefined}
+                            onDone={() => void load()}
+                            label="Certificado entregado"
+                            className="rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:from-amber-600 hover:to-amber-700 disabled:opacity-60"
+                          />
+                        ) : (
+                          <Button
+                            variant="tonal"
+                            className="text-xs"
+                            disabled={emitiendo === m.id}
+                            onClick={() => void onEmitir(m.id)}
+                          >
+                            {emitiendo === m.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Award size={13} />
+                            )}
+                            Emitir certificado
+                          </Button>
+                        )}
                       </div>
                     )
                   )}

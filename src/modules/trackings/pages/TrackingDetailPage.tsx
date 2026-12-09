@@ -134,8 +134,11 @@ import {
   desvincularMatriculaDeTramite,
   fetchMatriculaDeTramite,
   MATRICULA_ESTADO_LABEL,
+  tramiteCertExternoPendiente,
+  type CertExternoPendiente,
   type MatriculaDeTramite,
 } from '@/services/api/campus';
+import { CertificadoExternoButton } from '@/modules/campus/components/CertificadoExternoButton';
 import { PedidosDocPanel } from '@/components/common/PedidosDocPanel';
 // DGG-41 (2026-06-02 · José Luis): la tab Documentación debe mostrar
 // también los archivos del flujo PedidoDoc (cliente sube docs por bucket
@@ -182,11 +185,16 @@ export function TrackingDetailPage() {
   const [pdfBusy, setPdfBusy] = useState(false);
   // DGG-142 · matrícula de campus vinculada a este trámite (chip en el header).
   const [matVinculada, setMatVinculada] = useState<MatriculaDeTramite | null>(null);
+  // DGG-279 · ¿este trámite de curso admite registrar un certificado externo (GESTAR)?
+  const [certExtPend, setCertExtPend] = useState<CertExternoPendiente | null>(null);
   useEffect(() => {
-    if (!id || !isStaff) { setMatVinculada(null); return; }
+    if (!id || !isStaff) { setMatVinculada(null); setCertExtPend(null); return; }
     let cancel = false;
     void fetchMatriculaDeTramite(id).then((r) => {
       if (!cancel) setMatVinculada(r.ok ? r.data : null);
+    });
+    void tramiteCertExternoPendiente(id).then((r) => {
+      if (!cancel) setCertExtPend(r.ok ? r.data : null);
     });
     return () => { cancel = true; };
   }, [id, isStaff]);
@@ -1106,6 +1114,26 @@ export function TrackingDetailPage() {
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </span>
+              )}
+              {/* DGG-279 · puerta del trámite: registrar la entrega del certificado
+                  externo (p.ej. GESTAR). Sólo aparece si corresponde (curso de entidad
+                  externa, sin cert todavía). Mismo efecto que las otras puertas. */}
+              {certExtPend && (
+                <CertificadoExternoButton
+                  matriculaId={certExtPend.matricula_id}
+                  emisor={certExtPend.emisor}
+                  alumnoNombre={certExtPend.alumno_nombre ?? undefined}
+                  onDone={() => {
+                    if (id) {
+                      void tramiteCertExternoPendiente(id).then((r) =>
+                        setCertExtPend(r.ok ? r.data : null),
+                      );
+                    }
+                    void load();
+                  }}
+                  label="Certificado entregado"
+                  className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
+                />
               )}
               {/* DEEP-1 · Editar metadata: visible solo para staff. Abrimos
                   drawer lateral con titulo/categoria/prioridad/vence_at +

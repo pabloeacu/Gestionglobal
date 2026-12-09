@@ -2736,6 +2736,53 @@ export async function regenerarCertificado(
   return ok(data as string);
 }
 
+// DGG-279 · Registrar la ENTREGA de un certificado EXTERNO (lo emite un tercero,
+// p.ej. GESTAR, no Gestión Global). Sube el PDF del diploma a gestor-uploads y
+// llama a cert_externo_entregar(), que inserta la fila "externa" reusando TODO el
+// circuito (banner EgresadosSinCert, 30 días de gracia, cierre automático del
+// trámite) sin falsificar un certificado de marca GG. Staff-only (la RPC valida).
+// fechaEntrega: ISO; default hoy. Para backfill se pasa la fecha real de entrega.
+export async function certExternoEntregar(
+  matriculaId: string,
+  file: File,
+  fechaEntrega?: string,
+): Promise<ApiResponse<string>> {
+  const { safeStorageKey } = await import('@/lib/storageKeys');
+  const path = `cert-externo-${matriculaId}/${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}-${safeStorageKey(file.name)}`;
+  const up = await supabase.storage
+    .from('gestor-uploads')
+    .upload(path, file, { upsert: false, contentType: file.type || undefined });
+  if (up.error) return fail('CERT_EXT_UPLOAD', up.error.message, up.error);
+  const { data: pub } = supabase.storage.from('gestor-uploads').getPublicUrl(path);
+  const { data, error } = await supabase.rpc('cert_externo_entregar', {
+    p_matricula_id: matriculaId,
+    p_pdf_url: pub.publicUrl,
+    p_fecha_entrega: fechaEntrega ?? new Date().toISOString(),
+    // p_emisor omitido: la RPC lo resuelve de cursos.cert_entidad_externa.
+  });
+  if (error) return fail('CERT_EXT', error.message, error);
+  return ok(data as string);
+}
+
+// DGG-279 · Pre-chequeo para la puerta del TRÁMITE: ¿este trámite de curso admite
+// registrar un certificado externo (curso de entidad externa, sin cert todavía)?
+export interface CertExternoPendiente {
+  matricula_id: string;
+  emisor: string;
+  alumno_nombre: string | null;
+}
+export async function tramiteCertExternoPendiente(
+  tramiteId: string,
+): Promise<ApiResponse<CertExternoPendiente | null>> {
+  const { data, error } = await supabase.rpc('tramite_cert_externo_pendiente', {
+    p_tramite_id: tramiteId,
+  });
+  if (error) return fail('CERT_EXT_PEND', error.message, error);
+  return ok((data as unknown as CertExternoPendiente | null) ?? null);
+}
+
 export interface VerificacionResultado {
   valido: boolean;
   estado: 'valido' | 'revocado' | 'no_encontrado';
@@ -2746,6 +2793,9 @@ export interface VerificacionResultado {
   nota_examen?: number | null;
   emitido_at?: string;
   revocado_motivo?: string | null;
+  // DGG-279: si viene, el diploma lo emitió esta entidad externa (p.ej. GESTAR),
+  // no Gestión Global → la página de verificación lo muestra con atribución honesta.
+  emisor_externo?: string | null;
 }
 
 // Verificación pública (sin login). RPC SECURITY DEFINER ejecutable por anon.

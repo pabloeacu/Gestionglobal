@@ -49,6 +49,20 @@ export function MisCertificadosSection() {
   async function descargar(c: CertificadoRow) {
     setBusyId(c.id);
     try {
+      // DGG-279: diploma de entidad externa (p.ej. GESTAR) → abrir el PDF real
+      // adjunto, NO regenerar un diploma de marca Gestión Global.
+      if (c.emisor_externo) {
+        if (c.pdf_storage_path) {
+          window.open(c.pdf_storage_path, '_blank', 'noopener,noreferrer');
+          void marcarCertDescargadoAlumno(c.id);
+          toast.success('¡Abrimos tu certificado!');
+        } else {
+          toast.error('No encontramos el archivo de tu certificado', {
+            description: 'Escribile a tu administrador y te lo reenviamos.',
+          });
+        }
+        return;
+      }
       const esquema = await resolverEsquemaParaCert(c);
       if (!esquema) {
         toast.error('No pudimos cargar el diseño del certificado', {
@@ -98,8 +112,11 @@ export function MisCertificadosSection() {
                   {cert.curso_titulo || 'Certificado de curso'}
                 </h3>
                 <p className="mt-0.5 text-xs text-brand-muted">
-                  Emitido el {fmtFecha(cert.emitido_at)} · {cert.codigo}
-                  {cert.nota_examen !== null && ` · Nota ${cert.nota_examen}/100`}
+                  Emitido el {fmtFecha(cert.emitido_at)}
+                  {c.emisor_externo ? ` · Emitido por ${c.emisor_externo}` : ` · ${cert.codigo}`}
+                  {!c.emisor_externo &&
+                    cert.nota_examen !== null &&
+                    ` · Nota ${cert.nota_examen}/100`}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">

@@ -73,6 +73,20 @@ export function CertCelebracionBanner({ cursoId }: Props) {
         toast.error('No pudimos abrir tu certificado', { description: humanizeError(r.error) });
         return;
       }
+      // DGG-279: diploma de entidad externa (GESTAR) → abrir el PDF real adjunto,
+      // NO regenerar un diploma de marca Gestión Global.
+      if (r.data.emisor_externo) {
+        if (r.data.pdf_storage_path) {
+          window.open(r.data.pdf_storage_path, '_blank', 'noopener,noreferrer');
+          void marcarCertDescargadoAlumno(item.cert_id);
+          await marcarCelebracionVista(item.cert_id);
+          setItems((prev) => prev.filter((x) => x.cert_id !== item.cert_id));
+          toast.success('¡Abrimos tu certificado!');
+        } else {
+          toast.error('No encontramos el archivo de tu certificado');
+        }
+        return;
+      }
       const esquema = await resolverEsquemaParaCert(r.data);
       if (!esquema) {
         toast.error('No pudimos cargar el diseño del certificado');

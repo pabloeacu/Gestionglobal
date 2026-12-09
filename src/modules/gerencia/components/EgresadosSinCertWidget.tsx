@@ -21,6 +21,7 @@ import { fetchEgresadosSinCert, type EgresadoSinCertRow } from '@/services/api/d
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useCardDismiss } from '@/hooks/useCardDismiss';
 import { PremiumBanner } from '@/modules/portal/components/premiumBanner';
+import { CertificadoExternoButton } from '@/modules/campus/components/CertificadoExternoButton';
 
 export function EgresadosSinCertWidget({ limit = 6 }: { limit?: number }) {
   const [items, setItems] = useState<EgresadoSinCertRow[]>([]);
@@ -80,7 +81,7 @@ export function EgresadosSinCertWidget({ limit = 6 }: { limit?: number }) {
         {visibles.map((i) => (
           <li
             key={i.matricula_id}
-            className="flex items-start gap-2 gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10"
+            className="flex items-center gap-2 gg-chamfer-sm bg-white/5 p-1.5 ring-1 ring-white/10"
           >
             <Link
               to={`/gerencia/campus/${i.curso_id}`}
@@ -95,6 +96,18 @@ export function EgresadosSinCertWidget({ limit = 6 }: { limit?: number }) {
                 className="shrink-0 text-white/50 transition group-hover:translate-x-0.5 group-hover:text-white"
               />
             </Link>
+            {/* DGG-279: certificación de tercero (p.ej. GESTAR) → acción directa en
+                la línea del alumno. Si lo emite GG, se gestiona desde el curso (Link). */}
+            {i.cert_entidad_externa && (
+              <CertificadoExternoButton
+                matriculaId={i.matricula_id}
+                emisor={i.cert_entidad_externa}
+                alumnoNombre={i.alumno_nombre}
+                onDone={load}
+                label="Entregado"
+                className="shrink-0 rounded-md bg-white/15 px-2.5 py-1.5 text-[11px] font-semibold text-white ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-60"
+              />
+            )}
           </li>
         ))}
       </ul>

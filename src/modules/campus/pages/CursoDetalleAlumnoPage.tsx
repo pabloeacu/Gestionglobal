@@ -1112,6 +1112,18 @@ function CondicionesAlumnoPanel({
     if (!certificado) return;
     setDescargando(true);
     try {
+      // DGG-279: diploma de entidad externa (GESTAR) → abrir el PDF real adjunto,
+      // NO regenerar un diploma de marca Gestión Global.
+      if (certificado.emisor_externo) {
+        if (certificado.pdf_storage_path) {
+          window.open(certificado.pdf_storage_path, '_blank', 'noopener,noreferrer');
+          void marcarCertDescargadoAlumno(certificado.id);
+        } else {
+          toast.error('No encontramos el archivo de tu certificado');
+        }
+        setDescargando(false);
+        return;
+      }
       const esquema = await resolverEsquemaParaCert(certificado);
       await generateCertificadoPdf(
         certificadoParaPdf(certificado),
