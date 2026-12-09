@@ -794,14 +794,17 @@ export function GestionMatriculasTab({ data }: { data: CursoDetalle }) {
                         >
                           <Download size={13} /> Descargar
                         </button>
-                        <a
-                          href={verificacionUrl(cert.codigo)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-muted hover:text-brand-ink"
-                        >
-                          <ShieldCheck size={13} /> Verificar
-                        </a>
+                        {/* DGG-279: los externos (GESTAR) no se verifican en GG. */}
+                        {!cert.emisor_externo && (
+                          <a
+                            href={verificacionUrl(cert.codigo)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-muted hover:text-brand-ink"
+                          >
+                            <ShieldCheck size={13} /> Verificar
+                          </a>
+                        )}
                         {/* DGG-152 · sólo gerencia (este tab lo es): regenera el
                             certificado con los datos actuales de la ficha. */}
                         {/* DGG-279: los externos no se regeneran (borraría el PDF

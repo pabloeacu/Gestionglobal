@@ -177,14 +177,18 @@ export function CertCelebracionBanner({ cursoId }: Props) {
               )}
               Descargar mi certificado
             </button>
-            <a
-              href={it.link_verificacion}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={premiumGhostCtaClass}
-            >
-              <GraduationCap size={13} /> Ver verificación pública
-            </a>
+            {/* DGG-279: los diplomas externos (GESTAR) no se verifican en GG → la RPC
+                devuelve link_verificacion NULL y acá se oculta el botón. */}
+            {it.link_verificacion && (
+              <a
+                href={it.link_verificacion}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={premiumGhostCtaClass}
+              >
+                <GraduationCap size={13} /> Ver verificación pública
+              </a>
+            )}
           </div>
         </article>
       ))}

@@ -133,15 +133,19 @@ export function MisCertificadosSection() {
                   )}
                   Descargar PDF
                 </button>
-                <a
-                  href={`/verificar/${cert.codigo}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-brand-muted transition hover:bg-slate-50"
-                  title="Verificación pública de autenticidad"
-                >
-                  <ExternalLink size={12} /> Verificar
-                </a>
+                {/* DGG-279: los diplomas externos (GESTAR) no se verifican por el
+                    sistema de GG → sin botón "Verificar". */}
+                {!c.emisor_externo && (
+                  <a
+                    href={`/verificar/${cert.codigo}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-brand-muted transition hover:bg-slate-50"
+                    title="Verificación pública de autenticidad"
+                  >
+                    <ExternalLink size={12} /> Verificar
+                  </a>
+                )}
               </div>
             </li>
           );

@@ -158,9 +158,7 @@ function CertificadoValido({ res }: { res: VerificacionResultado }) {
           <div>
             <p className="font-display text-xl font-bold">Certificado válido</p>
             <p className="text-sm text-white/85">
-              {res.emisor_externo
-                ? `Diploma emitido por ${res.emisor_externo} · entregado y verificado por Gestión Global`
-                : 'Auténtico · emitido por Gestión Global / FUNDPLATA'}
+              Auténtico · emitido por Gestión Global / FUNDPLATA
             </p>
           </div>
         </div>
