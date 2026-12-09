@@ -1164,8 +1164,9 @@ function CondicionesAlumnoPanel({
             </h2>
           </header>
           <p className="text-sm text-brand-muted">
-            Completaste todas las condiciones del curso. Tu certificado ya está
-            emitido y es verificable.
+            {certificado.emisor_externo
+              ? `Completaste el curso. Tu certificado, emitido por ${certificado.emisor_externo}, ya está disponible para descargar.`
+              : 'Completaste todas las condiciones del curso. Tu certificado ya está emitido y es verificable.'}
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
@@ -1180,17 +1181,22 @@ function CondicionesAlumnoPanel({
               )}
               Descargar certificado (PDF)
             </button>
-            <a
-              href={verificacionUrl(certificado.codigo)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-cyan hover:underline"
-            >
-              <ShieldCheck size={14} /> Verificar autenticidad
-            </a>
+            {/* DGG-279: los diplomas externos (GESTAR) no se verifican por GG. */}
+            {!certificado.emisor_externo && (
+              <a
+                href={verificacionUrl(certificado.codigo)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-cyan hover:underline"
+              >
+                <ShieldCheck size={14} /> Verificar autenticidad
+              </a>
+            )}
           </div>
           <p className="mt-3 font-mono text-[11px] text-brand-muted">
-            Código: {certificado.codigo}
+            {certificado.emisor_externo
+              ? `Emitido por ${certificado.emisor_externo}`
+              : `Código: ${certificado.codigo}`}
           </p>
         </div>
       </section>
