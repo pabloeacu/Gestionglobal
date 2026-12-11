@@ -7737,6 +7737,11 @@ obligación", commit 78c054c).
 - **(e · menores) Defensa en profundidad:** guarda `lineas.length>0` en descargar/emitir;
   `hayFiltros` de la grilla ahora considera `rango.hasta`; portada numerada "Página 1 de M";
   insert a `sent_emails` del edge con `console.error` si falla (antes fire-and-forget).
+- **(f · pulido cazado en la prueba en vivo del PDF real)** el anexo de precio de la ficha mostraba
+  "$ 25.000 × 1 trámites" para cantidad 1 (redundante con el subtotal y con plural incorrecto). Fix:
+  el anexo `unitario × cantidad` se muestra **sólo cuando cantidad > 1**; para cantidad 1 queda sólo
+  el subtotal (el kicker ya indica la unidad singularizada, "1 TRÁMITE"). Lo cazó mirar el PDF
+  rasterizado real (no el preview), coherente con la premisa de prueba en vivo.
 - **Sin fix (DUDA documentada):** display a pesos enteros (`fmtMoney` 0 decimales) vs stored `round2` —
   el catálogo GG es todo entero, no hay discrepancia en la práctica (D de consistencia contable);
   `verify_jwt=true` del edge confirmado en el deploy.

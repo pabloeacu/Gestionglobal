@@ -141,8 +141,10 @@ function fichaHtml(l: PresupuestoLinea, index: number): string {
          </div>`
       : '';
 
-  // Tarjeta de precio: unitario × cantidad = subtotal (o sólo subtotal si fijo×1).
-  const multi = l.cantidad > 1 || !!l.unidad_label;
+  // Tarjeta de precio: mostramos "unitario × cantidad" SÓLO si cantidad > 1
+  // (para cantidad 1 el subtotal = unitario, y "× 1 trámites" sería redundante
+  // y con plural incorrecto). El kicker ya indica la unidad singularizada.
+  const multi = l.cantidad > 1;
   const priceDetail = multi
     ? `<div style="font-size:11px;color:${SLATE};text-align:right;line-height:1.5">
          ${fmtMoney(l.precio_unitario)} <span style="color:#9aa7b2">×</span> ${l.cantidad}${l.unidad_label ? ` ${escapeHtml(l.unidad_label)}` : ''}
