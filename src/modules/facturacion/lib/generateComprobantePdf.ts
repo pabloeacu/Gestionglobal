@@ -144,9 +144,10 @@ async function loadEmisor(emisorId?: string | null): Promise<ConfigGlobal | null
 }
 
 // Decide si este comprobante discrimina IVA.
-// Regla: solo facturas A/B con emisor RI muestran IVA discriminado.
-// Comprobantes X (simples) NUNCA discriminan; emisor monotributo o exento
-// tampoco.
+// Regla: solo facturas A/B con emisor Responsable Inscripto muestran IVA discriminado.
+// Comprobantes X (simples/internos) NUNCA discriminan (no son fiscales); una Factura C
+// (emisor monotributo) tampoco. Se lee la condición REAL del emisor resuelto — no se
+// asume monotributo.
 function debeDiscriminarIva(tipo: string, condicionEmisor?: string | null): boolean {
   if (!tipo) return false;
   if (!['A', 'B'].includes(tipo)) return false;
@@ -335,8 +336,9 @@ export async function generateComprobantePdf({
     if (Number(it.bonificacion_porc) > 0) {
       subParts.push(`Bonif. ${it.bonificacion_porc}%`);
     }
-    // OBS JL #3: en comprobantes X (monotributo, que no discriminan IVA) la etiqueta
-    // "Exento"/"No gravado" por renglón es ruido y confunde → no se muestra.
+    // OBS JL #3: en comprobantes que no discriminan IVA (tipo X simples/internos, o
+    // Factura C de emisor monotributo) la etiqueta "Exento"/"No gravado" por renglón es
+    // ruido y confunde → no se muestra.
     // (En facturas A/B que discriminan IVA el IVA va en su columna, no como sub-nota.)
 
     const cardH = subParts.length > 0 ? 14 : 10;

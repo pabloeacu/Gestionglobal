@@ -45,7 +45,7 @@ type FormState = {
   empleados: string;
   tipo_documento: '' | 'cuit' | 'dni_ficticio';
   numero_documento: string;
-  condicion_iva: 'consumidor_final' | 'responsable_inscripto';
+  condicion_iva: 'consumidor_final' | 'responsable_inscripto' | 'monotributo' | 'exento';
   domicilio: string;
   localidad: string;
   provincia: string;
@@ -423,6 +423,8 @@ export function ConsorcioFormDrawer({
                   <option value="responsable_inscripto">
                     Responsable inscripto
                   </option>
+                  <option value="monotributo">Monotributo</option>
+                  <option value="exento">Exento</option>
                 </Select>
               </Field>
             </StepPanel>

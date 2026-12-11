@@ -325,6 +325,8 @@ function ModalGenerarComprobante({
           cantidad: 1,
           precio_unitario: precioNum,
           bonificacion_porc: bonifNum,
+          // tipo X (comprobante simple, no fiscal) → no discrimina IVA (no por "emisor
+          // monotributo": X nunca discrimina). El carril fiscal A/B/C se habilita con ARCA.
           alicuota_iva: 'exento',
           servicio_id: null,
           consorcio_id: null,

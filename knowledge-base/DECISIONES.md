@@ -9654,13 +9654,26 @@ confirmó **$20.000 (precio base) como valor vigente** y pidió **retirar el tab
 (mig 0781; ya expirado → no cambia lo facturado, limpia el estado 'vencido'). El wizard ahora
 **muestra** de dónde sale el precio (tabulador vigente vs base) y que es el valor anual editable.
 
-**Resto:** comprobante DDJJ = tipo X de emisor monotributo → nunca discrimina IVA; se retiró el
-selector de alícuota (read-only "Monotributo · sin IVA") y se ocultó "Exento" del PDF/grillas
-(#1/#3). Los adjuntos del wizard pasaron de la tabla huérfana `tramite_adjuntos` a `tracking_lineas`
-(#4/#5) y se dio de baja el path muerto (E-GG-331). El aviso "PENDIENTE de revisión" ahora exige
-`moderacion_estado='pendiente'`, coherente con el widget de moderación (#9, E-GG-330). Editar el
-importe: por emisión en el wizard + default en Servicios → Precios; cargo emitido = anular/re-emitir
-o Nota de Crédito (#8).
+**Resto:** comprobante DDJJ = **comprobante simple NO fiscal (tipo X)** → no discrimina IVA por no
+ser fiscal; se retiró el selector de alícuota (no corresponde en un X) y se ocultó "Exento" del
+PDF/grillas (#1/#3). Los adjuntos del wizard pasaron de la tabla huérfana `tramite_adjuntos` a
+`tracking_lineas` (#4/#5) y se dio de baja el path muerto (E-GG-331). El aviso "PENDIENTE de revisión"
+ahora exige `moderacion_estado='pendiente'`, coherente con el widget de moderación (#9, E-GG-330).
+Editar el importe: por emisión en el wizard + default en Servicios → Precios; cargo emitido =
+anular/re-emitir o Nota de Crédito (#8).
+
+**Corrección 2026-12-11 (E-GG-332 · mig 0783) — premisa del emisor:** Pablo marcó que el rotulado
+"Monotributo · sin IVA" horneaba que el emisor es monotributo para siempre, cuando (a) el emisor
+puede ser RI/SRL (A/B) o monotributo (C), (b) el receptor varía (consorcio exento, admin RI/MT), y
+(c) lo de hoy es un **comprobante simple no fiscal (tipo X)**, que no discrimina IVA por no ser
+fiscal — no "por monotributo". La capacidad fiscal A/B/C + alícuotas ya existe y no se perdió (form
+general `ComprobanteFormDrawer`, motor contable, PDF, edge ARCA — gateada por ARCA). Se corrigió el
+rotulado/comentarios (label → "Comprobante simple (tipo X) · no discrimina IVA"). **Decisión de
+Pablo (2026-12-11): Gestión Global es MONOTRIBUTO** (emite Factura C al activar ARCA) → se reconcilió
+el split-brain `arca_emisores`='monotributo' (fuente de verdad) vs `config_global`=
+'responsable_inscripto' (default stale) sincronizando `config_global.condicion_iva='monotributo'`
+(mig 0783). El sistema **sigue soportando RI** para cuando corresponda; reactivar A/B/C dentro del
+wizard DDJJ queda diferido y gateado por ARCA (mig 0750). `ConsorcioFormDrawer` sumó Monotributo/Exento.
 
 **Cierre:** auditoría §6 (REVISAR + EJERCITAR e2e BEGIN/ROLLBACK por clúster) + smoke R16/R17/R18 +
 prueba en vivo. Ver `project_ddjj_*` en memoria.

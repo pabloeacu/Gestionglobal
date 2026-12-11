@@ -266,6 +266,8 @@ function construirOps(
               cantidad: 1,
               precio_unitario: Number(c.precio) || 0,
               bonificacion_porc: Math.min(100, Math.max(0, Number(c.bonifPorc) || 0)),
+              // tipo X (comprobante simple, no fiscal) → no discrimina IVA (no por "emisor
+              // monotributo": X nunca discrimina). El carril fiscal A/B/C se habilita con ARCA.
               alicuota_iva: 'exento',
               servicio_id: null,
               consorcio_id: null,

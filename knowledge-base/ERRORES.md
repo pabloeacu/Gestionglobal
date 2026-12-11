@@ -7604,3 +7604,44 @@ obligación", commit 78c054c).
   Yazji + su línea intactos). Lección: cuando una baja de tabla con bucket asociado se tope con
   `storage.protect_delete()`, el borrado del bucket va por dashboard, no por SQL.
 - **Fecha / módulo:** 2026-12-10/11 · DGG-280 · `tramites.ts` · mig 0780 · commits 383372f + ea43522.
+
+## E-GG-332 (2026-12-11) — DGG-280: premisa falsa "emisor = monotributo" + split-brain de la condición del emisor
+
+- **Reportado por Pablo** revisando mi fix de obs JL #1: al "sacar las alícuotas y dejar sólo
+  Monotributo sin IVA", horneé la premisa de que el emisor es monotributo para siempre. Es
+  incorrecto: el emisor podría ser RI/SRL (emite A/B) o monotributo (emite C), y el receptor varía
+  (consorcio exento, administrador RI o MT). Además existe el caso de hoy: **comprobante simple NO
+  fiscal (tipo X)**, que no discrimina IVA por no ser fiscal — no por "monotributo".
+- **Doble auditoría §6 (workflow 3 agentes + EJERCITAR BD).** Hallazgos:
+  1. **La capacidad fiscal NO se perdió.** El form general `ComprobanteFormDrawer` conserva íntegro
+     el selector de tipo A/B/C + alícuotas (21/10,5/27/0/exento/no_gravado), gateado por `arcaReady`.
+     El motor contable (migs 0004/0498/0702), el PDF (`debeDiscriminarIva`: A/B + emisor RI → sí) y
+     el edge de ARCA ya soportan RI + IVA discriminado. El receptor se modela y congela
+     (`comprobantes.receptor_condicion_iva`). Nada de eso se tocó.
+  2. **El error estuvo acotado al rotulado** del wizard de DDJJ (`WizardCierreDdjj`) y a comentarios
+     del PDF + 3 modales de emisión rápida (`GenerarComprobanteTramiteModal`,
+     `PanelComprobanteCobranza`, `ProcesadorFinal`): todos emiten **tipo X** (correcto mientras ARCA
+     esté dormido) pero rotulaban/comentaban "emisor monotributo → exento". El motivo real es que
+     **X es simple/no fiscal y por definición no discrimina IVA**, con independencia de la condición
+     del emisor. Fix: label "Monotributo · sin IVA" → "Comprobante simple (tipo X) · no discrimina
+     IVA"; banner y comentarios reescritos; `debeDiscriminarIva` ya era correcto (no se tocó la
+     lógica).
+  3. **Split-brain de datos (la inconsistencia que la pregunta de Pablo destapó):**
+     `arca_emisores.condicion_iva='monotributo'` (fuente de verdad desde DGG-31/mig 0159, gobierna
+     los 264 comprobantes y el PDF vía `emisor_id`) vs `config_global.condicion_iva=
+     'responsable_inscripto'` (DEFAULT stale del schema, nunca sincronizado, `cuit` NULL). Hoy no
+     cambia ningún número (todo tipo X, todos con `emisor_id`), pero `loadEmisor()` cae a
+     config_global cuando un comprobante no tiene `emisor_id` → un A/B futuro sin emisor_id
+     discriminaría IVA mal. **Pablo confirmó (2026-12-11): GG es monotributo (Factura C).** Fix:
+     **mig 0783** sincroniza `config_global.condicion_iva → 'monotributo'` (match a la fuente de
+     verdad), con guard inline que verifica no-drift. `cuit` NULL se deja (sync manual por diseño,
+     mig 0159).
+  4. **Gap colateral saldado:** `ConsorcioFormDrawer` sólo ofrecía CF/RI como condición IVA; un
+     consorcio real suele ser **exento** (ejemplo de Pablo). Se agregaron Monotributo y Exento para
+     alinear con `administraciones`.
+- **Lo que queda explícitamente diferido (gateado por ARCA, no es deuda silenciosa):** reactivar la
+  elección de tipo/alícuota A/B/C **dentro del wizard de DDJJ** (hoy la RPC `tramite_emitir_
+  comprobantes_ddjj` fuerza tipo X y rechaza líneas fiscales — mig 0750 lo documenta como chunk
+  aparte flaggeado). Con ARCA dormido, X es correcto e inevitable.
+- **Fecha / módulo:** 2026-12-11 · DGG-280 · `WizardCierreDdjj.tsx` · `generateComprobantePdf.ts` ·
+  `ConsorcioFormDrawer.tsx` · 3 modales de emisión · mig 0783.

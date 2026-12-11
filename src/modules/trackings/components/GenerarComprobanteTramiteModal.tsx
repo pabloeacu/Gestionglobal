@@ -136,6 +136,9 @@ export function GenerarComprobanteTramiteModal({
           cantidad: 1,
           precio_unitario: precioNum,
           bonificacion_porc: bonifNum,
+          // tipo X (comprobante simple, no fiscal) → no discrimina IVA. No es por
+          // "emisor monotributo": X nunca discrimina. El carril fiscal (A/B/C) está en
+          // el form general de Facturación y se habilita con ARCA.
           alicuota_iva: 'exento',
           servicio_id: null,
           consorcio_id: consorcioId ?? null,

@@ -70,8 +70,12 @@ type Paso = 'modo' | 'grilla' | 'unico' | 'done';
 // consorcio (se edita en su ficha); editarla inline mutaría el maestro para siempre,
 // no tendría efecto si factura con CUIT del admin, y dejaría drift si la emisión falla
 // (hallazgos B5/C-3/C-4 de la auditoría §6). Editable acá: precio (línea).
-// La alícuota IVA NO se pide (OBS JL #1/#3): el emisor es monotributo y el comprobante
-// sale tipo X, que no discrimina IVA. Se emite siempre 'exento' bajo el capó.
+// La alícuota IVA NO se pide (OBS JL #1/#3): mientras ARCA esté inactivo, la presentación
+// se factura como comprobante SIMPLE interno (tipo X), que por definición NO discrimina IVA
+// — con independencia de la condición fiscal del emisor (monotributo o responsable inscripto).
+// Se persiste 'exento' bajo el capó (inerte: tipo X no suma IVA). La facturación fiscal
+// (Factura A/B/C con IVA discriminado, según la condición del emisor × receptor) vive en el
+// form general de Facturación y se habilita al activar ARCA.
 interface GridRow {
   consorcioId: string;
   nombre: string;
@@ -213,7 +217,7 @@ export function WizardCierreDdjj({
       consorcio_id: r.consorcioId,
       tipo: 'simple',
       precio: parseMoneyInput(r.precio),
-      alicuota_iva: 'exento', // monotributo / tipo X → sin IVA (OBS JL #1)
+      alicuota_iva: 'exento', // tipo X (simple, no fiscal) → no discrimina IVA (OBS JL #1)
       descripcion: `Declaración jurada anual (RPAC)${periodo ? ` · ${periodo}` : ''} · ${r.nombre}`,
     }));
     const res = await emitirComprobantesDdjj(tramiteId, 'por_consorcio', lineas);
@@ -428,10 +432,10 @@ export function WizardCierreDdjj({
           <div className="flex items-start gap-2 rounded-xl border border-brand-cyan-pale/50 bg-brand-cyan-pale/10 p-3 text-xs leading-relaxed text-brand-ink/80">
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-brand-cyan" />
             <span>
-              Los comprobantes salen <strong>simples</strong> (sin ARCA) y, al ser de un emisor
-              monotributo, <strong>no discriminan IVA</strong>. El comprobante fiscal por línea se
-              habilita cuando se active ARCA. El precio por consorcio es el <strong>valor anual de la
-              DDJJ</strong>{origenPrecio === 'base'
+              Los comprobantes salen <strong>simples</strong> (tipo X, sin ARCA), que
+              <strong> no discriminan IVA</strong>. La facturación fiscal (Factura A/B/C con IVA
+              discriminado) se habilita al activar ARCA. El precio por consorcio es el <strong>valor
+              anual de la DDJJ</strong>{origenPrecio === 'base'
                 ? <> (precio base del servicio — no hay tabulador vigente)</>
                 : origenPrecio
                   ? <> (tabulador vigente del servicio)</>
@@ -457,7 +461,7 @@ export function WizardCierreDdjj({
               />
             </Field>
             <Field label="IVA">
-              <Input value="Monotributo · sin IVA" disabled readOnly />
+              <Input value="Comprobante simple (tipo X) · no discrimina IVA" disabled readOnly />
             </Field>
           </div>
           <p className="text-xs text-brand-muted">
