@@ -78,6 +78,7 @@ const NAV: NavGroup[] = [
       { label: 'Formularios', to: '/gerencia/formularios', end: true },
       { label: 'Eventos', to: '/gerencia/formularios/webinars' },
       { label: 'Prospectos', to: '/gerencia/formularios/prospectos', end: true },
+      { label: 'Presupuestos', to: '/gerencia/presupuestos' },
       { label: 'Captación PBA', to: '/gerencia/formularios/prospectos/captacion' },
       { label: 'Captación Federal', to: '/gerencia/formularios/prospectos/captacion-federal' },
     ],

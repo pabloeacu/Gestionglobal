@@ -6893,6 +6893,99 @@ export type Database = {
           },
         ]
       }
+      presupuestos: {
+        Row: {
+          administracion_id: string | null
+          created_at: string
+          created_by: string | null
+          descuento_modo: string
+          descuento_valor: number
+          dest_bloque: string | null
+          dest_cuit: string | null
+          dest_email: string | null
+          dest_nombre: string
+          estado: string
+          forma_pago: string | null
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          mensaje: string | null
+          moneda: string
+          notas: string | null
+          numero: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          prospecto_id: string | null
+          snapshot: NonNullable<Json>
+          total: number
+          updated_at: string
+          validez_dias: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          administracion_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          descuento_modo?: string
+          descuento_valor?: number
+          dest_bloque?: string | null
+          dest_cuit?: string | null
+          dest_email?: string | null
+          dest_nombre: string
+          estado?: string
+          forma_pago?: string | null
+          id?: string
+          last_emailed_at?: string | null
+          last_emailed_to?: string | null
+          mensaje?: string | null
+          moneda?: string
+          notas?: string | null
+          numero: string
+          pdf_generated_at?: string | null
+          pdf_storage_path?: string | null
+          prospecto_id?: string | null
+          snapshot: NonNullable<Json>
+          total?: number
+          updated_at?: string
+          validez_dias?: number | null
+        }
+        Update: {
+          administracion_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          descuento_modo?: string
+          descuento_valor?: number
+          dest_bloque?: string | null
+          dest_cuit?: string | null
+          dest_email?: string | null
+          dest_nombre?: string
+          estado?: string
+          forma_pago?: string | null
+          id?: string
+          last_emailed_at?: string | null
+          last_emailed_to?: string | null
+          mensaje?: string | null
+          moneda?: string
+          notas?: string | null
+          numero?: string
+          pdf_generated_at?: string | null
+          pdf_storage_path?: string | null
+          prospecto_id?: string | null
+          snapshot?: NonNullable<Json>
+          total?: number
+          updated_at?: string
+          validez_dias?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "presupuestos_administracion_id_fkey"
+            columns: ["administracion_id"]
+            isOneToOne: false
+            referencedRelation: "administraciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           activo: boolean
@@ -7763,6 +7856,7 @@ export type Database = {
           habilita_campus: boolean
           habilitado_formulario_publico: boolean
           id: string
+          incluye: NonNullable<Json>
           iva_alicuota: string
           nombre: string
           observaciones: string | null
@@ -7774,6 +7868,7 @@ export type Database = {
           precio_publico: number | null
           requiere_administracion: boolean
           requiere_consorcio: boolean
+          resumen_comercial: string | null
           sla_dias: number | null
           updated_at: string
           vigencia_meses: number | null
@@ -7791,6 +7886,7 @@ export type Database = {
           habilita_campus?: boolean
           habilitado_formulario_publico?: boolean
           id?: string
+          incluye?: NonNullable<Json>
           iva_alicuota?: string
           nombre: string
           observaciones?: string | null
@@ -7802,6 +7898,7 @@ export type Database = {
           precio_publico?: number | null
           requiere_administracion?: boolean
           requiere_consorcio?: boolean
+          resumen_comercial?: string | null
           sla_dias?: number | null
           updated_at?: string
           vigencia_meses?: number | null
@@ -7818,6 +7915,7 @@ export type Database = {
           habilita_campus?: boolean
           habilitado_formulario_publico?: boolean
           id?: string
+          incluye?: NonNullable<Json>
           iva_alicuota?: string
           nombre?: string
           observaciones?: string | null
@@ -7829,6 +7927,7 @@ export type Database = {
           precio_publico?: number | null
           requiere_administracion?: boolean
           requiere_consorcio?: boolean
+          resumen_comercial?: string | null
           sla_dias?: number | null
           updated_at?: string
           vigencia_meses?: number | null
@@ -12778,6 +12877,208 @@ export type Database = {
       postergar_alarma_tracking: {
         Args: { p_dias: number; p_linea_id: string; p_motivo?: string }
         Returns: string
+      }
+      presupuesto_actualizar: {
+        Args: {
+          p_administracion_id: string
+          p_descuento_modo: string
+          p_descuento_valor: number
+          p_dest_bloque: string
+          p_dest_cuit: string
+          p_dest_email: string
+          p_dest_nombre: string
+          p_estado: string
+          p_forma_pago: string
+          p_id: string
+          p_mensaje: string
+          p_notas: string
+          p_prospecto_id: string
+          p_snapshot: Json
+          p_validez_dias: number
+        }
+        Returns: {
+          administracion_id: string | null
+          created_at: string
+          created_by: string | null
+          descuento_modo: string
+          descuento_valor: number
+          dest_bloque: string | null
+          dest_cuit: string | null
+          dest_email: string | null
+          dest_nombre: string
+          estado: string
+          forma_pago: string | null
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          mensaje: string | null
+          moneda: string
+          notas: string | null
+          numero: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          prospecto_id: string | null
+          snapshot: NonNullable<Json>
+          total: number
+          updated_at: string
+          validez_dias: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "presupuestos"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      presupuesto_crear: {
+        Args: {
+          p_administracion_id: string
+          p_descuento_modo: string
+          p_descuento_valor: number
+          p_dest_bloque: string
+          p_dest_cuit: string
+          p_dest_email: string
+          p_dest_nombre: string
+          p_estado: string
+          p_forma_pago: string
+          p_mensaje: string
+          p_notas: string
+          p_prospecto_id: string
+          p_snapshot: Json
+          p_validez_dias: number
+        }
+        Returns: {
+          administracion_id: string | null
+          created_at: string
+          created_by: string | null
+          descuento_modo: string
+          descuento_valor: number
+          dest_bloque: string | null
+          dest_cuit: string | null
+          dest_email: string | null
+          dest_nombre: string
+          estado: string
+          forma_pago: string | null
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          mensaje: string | null
+          moneda: string
+          notas: string | null
+          numero: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          prospecto_id: string | null
+          snapshot: NonNullable<Json>
+          total: number
+          updated_at: string
+          validez_dias: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "presupuestos"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      presupuesto_eliminar: { Args: { p_id: string }; Returns: undefined }
+      presupuesto_get: {
+        Args: { p_id: string }
+        Returns: {
+          administracion_id: string | null
+          created_at: string
+          created_by: string | null
+          descuento_modo: string
+          descuento_valor: number
+          dest_bloque: string | null
+          dest_cuit: string | null
+          dest_email: string | null
+          dest_nombre: string
+          estado: string
+          forma_pago: string | null
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          mensaje: string | null
+          moneda: string
+          notas: string | null
+          numero: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          prospecto_id: string | null
+          snapshot: NonNullable<Json>
+          total: number
+          updated_at: string
+          validez_dias: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "presupuestos"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      presupuesto_marcar_pdf: {
+        Args: { p_id: string; p_storage_path: string }
+        Returns: {
+          administracion_id: string | null
+          created_at: string
+          created_by: string | null
+          descuento_modo: string
+          descuento_valor: number
+          dest_bloque: string | null
+          dest_cuit: string | null
+          dest_email: string | null
+          dest_nombre: string
+          estado: string
+          forma_pago: string | null
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          mensaje: string | null
+          moneda: string
+          notas: string | null
+          numero: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          prospecto_id: string | null
+          snapshot: NonNullable<Json>
+          total: number
+          updated_at: string
+          validez_dias: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "presupuestos"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      presupuestos_listar: {
+        Args: {
+          p_desde?: string
+          p_estado?: string
+          p_hasta?: string
+          p_limit?: number
+          p_offset?: number
+          p_search?: string
+        }
+        Returns: {
+          cantidad_servicios: number
+          created_at: string
+          dest_email: string
+          dest_nombre: string
+          estado: string
+          id: string
+          last_emailed_at: string
+          last_emailed_to: string
+          numero: string
+          pdf_generated_at: string
+          pdf_storage_path: string
+          servicios_resumen: string
+          total: number
+          total_count: number
+        }[]
       }
       prospecto_baja: {
         Args: { p_prospecto_id: string; p_token: string }

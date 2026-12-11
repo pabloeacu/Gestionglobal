@@ -7707,3 +7707,39 @@ obligación", commit 78c054c).
   por la premisa "inmejorable / cero pendientes".
 - **Fecha / módulo:** 2026-12-11 · DGG-281 · `src/modules/notas/pages/NotasPage.tsx` ·
   `supabase/functions/nota-enviar-pdf/index.ts`.
+
+## E-GG-336 (2026-12-11) — DGG-282: hallazgos de auditoría §6 del wizard de presupuestos (todos fixeados en el chunk)
+
+- **Origen:** doble auditoría §6 del chunk nuevo (3 agentes REVISAR — persistencia+UI / seguridad+
+  naming+fan-out / render+email — **+ EJERCITAR e2e** `BEGIN; … ROLLBACK`). 0 críticos de seguridad;
+  los hallazgos se saldaron todos en el mismo chunk por la premisa "inmejorable".
+- **(a · consistencia contable) Descuento `%` sin tope → total NEGATIVO.** La rama `monto` clampeaba a
+  `≤ subtotal` (front `Math.min`, server `LEAST`), pero la rama `porcentaje` NO. Un `descuento_valor`
+  de 150 daba `total = subtotal − subtotal·1.5 < 0`, persistido e impreso como "-$…" en preview, PDF,
+  grilla y total del wizard. **Fix (front + server, misma fórmula):** `%` clampeado a `[0,100]`
+  (`LEAST(100, GREATEST(0, v))`) → el descuento nunca supera el subtotal; `max={100}` en el input.
+  Verificado e2e: 150% → descuento = 100% del subtotal, total = $0 (no negativo). Caso idéntico al
+  del pack destilado; lo hubiera dejado pasar un build limpio.
+- **(b · coherencia estado↔envío, §6-e) Presupuesto "borrador" + "enviado" a la vez.** (1) Editar un
+  `emitido` y tocar "Guardar" lo degradaba a `borrador` (los botones llamaban `persistir('borrador')`
+  fijo) dejando `last_emailed_at` seteado. (2) "Enviar" desde la grilla mandaba el mail pero el edge
+  sólo seteaba `last_emailed_*`, nunca `estado` → quedaba `borrador` con badge "enviado". **Fix:**
+  "Guardar" **preserva** el estado (`emitido` no se degrada; label "Guardar cambios"); y el edge
+  **promueve a `emitido`** al enviar (enviar al cliente ⟹ emitido), unificando wizard y grilla.
+- **(c · robustez de render) Ficha/mensaje sin tope de alto → clip sobre el pie.** El empaque A4 nunca
+  comprime una ficha individual; una ficha (resumen largo + bullets) o el mensaje de portada podían
+  exceder el alto útil y recortarse contra el footer. **Fix:** `maxLength` en resumen (500) y mensaje
+  (600) acota el alto muy por debajo del disponible; + margen de seguridad del empaque
+  (`PACK_AVAIL = BODY_AVAIL − 16`) que absorbe el drift de métricas webfont↔sistema (medición con
+  Archivo/Inter cargada vs raster con `skipFonts:true`).
+- **(d · R11) FK sin índice.** `presupuestos.administracion_id` y `created_by` sin índice → seq-scan al
+  borrar una administración/auth.user. **Fix:** índices parciales `WHERE … IS NOT NULL`.
+- **(e · menores) Defensa en profundidad:** guarda `lineas.length>0` en descargar/emitir;
+  `hayFiltros` de la grilla ahora considera `rango.hasta`; portada numerada "Página 1 de M";
+  insert a `sent_emails` del edge con `console.error` si falla (antes fire-and-forget).
+- **Sin fix (DUDA documentada):** display a pesos enteros (`fmtMoney` 0 decimales) vs stored `round2` —
+  el catálogo GG es todo entero, no hay discrepancia en la práctica (D de consistencia contable);
+  `verify_jwt=true` del edge confirmado en el deploy.
+- **Fecha / módulo:** 2026-12-11 · DGG-282 · mig `0785` + `dgg282_presupuestos_fixes` ·
+  `src/modules/presupuestos/**` · `src/services/api/presupuestos.ts` ·
+  `supabase/functions/presupuesto-enviar-pdf/index.ts`.

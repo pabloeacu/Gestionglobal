@@ -9733,3 +9733,51 @@ probó con un segundo cluster top-left espejado enmarcando el lockup, pero **Pab
 lado derecho** al verlo en vivo → se quitó el izquierdo.) Sólo se tocó
 `src/modules/notas/lib/notaRender.ts` (`buildNotaPageHtml`). Build limpio + validación visual
 headless (corto/largo × ambos membretes) + QA en vivo (preview + PDF real).
+
+### DGG-282 (2026-12-11) — Wizard de Presupuestos en Captación → PDF premium de bloque único
+
+**Pedido de Pablo.** Dentro de Captación, poder armar **presupuestos**: elegir 1/2/3+ servicios de
+GG y entregar **un único PDF premium** (bloque continuo, multipágina) que venda, tomando los
+**importes de referencia** del sistema y con **narrativa por servicio**. Mandó un knowledge pack
+destilado de otra plataforma (rubro limpieza) como **piso**, no para copiar: capitalizar su
+arquitectura (desacople de 4 capas + **snapshot inmutable** + motor puro = preview = export) y
+perfeccionarla para la variedad de servicios de GG.
+
+**Definiciones confirmadas (AskUserQuestion).** (1) Estética = **propuesta comercial premium**
+(portada de marca + ficha por servicio + totales/condiciones, multipágina). (2) Alcance = **sección
+completa como Emisión de Notas** (wizard + grilla/historial + descarga PDF + envío por email, con
+snapshot inmutable). (3) Destinatario = **prospecto libre** (nombre/CUIT/email a mano) + vínculo
+opcional a prospecto/administración existente.
+
+**Decisiones de datos (las claves).**
+- **Precio de referencia = `servicios.precio_publico`** (lo vigente que mantiene gerencia), **editable
+  por línea**. NO se usa `resolver_precio_servicio`/`tabulador_precios` (seed base **stale** de
+  may-2026, ej. inscripción RPAC tabulador=150k vs real 175k). *(Side-note para Pablo: el seed stale
+  del tabulador roza "consistencia contable"; queda flaggeado para sanear aparte — el wizard no
+  depende de él.)*
+- **Cantidad por modo:** `por_consorcio`/`por_unidad_funcional` piden cantidad con rótulo de unidad;
+  `fijo`/`por_tramite`/convenio/preferencial → 1. `subtotal = precio_unitario × GREATEST(1, cantidad)`.
+- **Comercial, NO fiscal (ARCA dormido):** cifras netas únicas, sin desglose de IVA, nota al pie
+  "comprobante simple tipo X" (coherente E-GG-332). Descuento opcional monto o % (clampeado [0,100]).
+- **Narrativa por servicio:** no existía estructurada → se agregan **2 columnas a `servicios`**
+  (`resumen_comercial text`, `incluye jsonb`), seed premium (voseo, sin precios) para los 10 activos,
+  el wizard las pre-carga y permite override que el **snapshot congela**.
+- **Snapshot inmutable:** `presupuestos.snapshot jsonb` congela líneas+precios+narrativa+condiciones+
+  destinatario; el **total** se recalcula **server-side** desde el snapshot (fuente única: preview,
+  PDF, grilla y total coinciden — R19). Editar precios del catálogo después NO altera un emitido
+  (verificado e2e: catálogo movido a 999999, snapshot siguió en 175000).
+
+**Arquitectura.** Mig **0785** (2 cols `servicios` + tabla `presupuestos` RLS `is_staff` + 6 RPCs
+SECDEF `search_path` + helper puro `private.presupuesto_recalc_snapshot` + bucket privado
+`presupuestos`). Service `api/presupuestos.ts` (R4). Render `presupuestos/lib/presupuestoRender.ts`
+(clon multipágina de `notaRender`: A4, host offscreen `data-gg-classic`, `toPng` skipFonts+pixelRatio3,
+logo por `urlToDataUrl`, composePages mide fichas y empaqueta en páginas A4 determinísticas). Wizard
+4 pasos + grilla + preview WYSIWYG. Edge `presupuesto-enviar-pdf` (clon `nota-enviar-pdf`, marca
+enviado con UPDATE directo service_role + promueve a emitido). Enganche aditivo: rutas en `App.tsx`,
+NavLeaf "Presupuestos" en Captación.
+
+**Cierre (premisa §5 inmejorable).** Smokes R16 (0 overloads) / R18 (e2e real de la RPC: total
+server-side correcto) OK. Doble auditoría §6 (3 agentes REVISAR + EJERCITAR e2e) → **0 críticos de
+seguridad**, hallazgos consolidados y **todos fixeados en el chunk** (E-GG-336: clamp %, coherencia
+estado↔envío, topes de alto, margen de empaque, índices FK, menores). Build limpio + QA en vivo en
+Vercel. Ver `project_presupuestos_wizard` en memoria.

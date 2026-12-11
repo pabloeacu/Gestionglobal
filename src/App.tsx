@@ -102,6 +102,9 @@ const CampusWebinarPage = lazy(() => import('@/modules/webinars-publico/CampusWe
 // Ronda 5 · Flujo Maestro
 const SolicitudesListPage = lazy(() => import('@/modules/solicitudes').then(m => ({ default: m.SolicitudesListPage })));
 const SolicitudDetailPage = lazy(() => import('@/modules/solicitudes').then(m => ({ default: m.SolicitudDetailPage })));
+// DGG-282 · Wizard de Presupuestos (Captación)
+const PresupuestosListPage = lazy(() => import('@/modules/presupuestos').then(m => ({ default: m.PresupuestosListPage })));
+const PresupuestoWizardPage = lazy(() => import('@/modules/presupuestos').then(m => ({ default: m.PresupuestoWizardPage })));
 const TrackingDetailPage = lazy(() => import('@/modules/trackings').then(m => ({ default: m.TrackingDetailPage })));
 const ModeracionPage = lazy(() => import('@/modules/trackings/pages/ModeracionPage').then(m => ({ default: m.ModeracionPage })));
 const AgendaPage = lazy(() => import('@/modules/agenda').then(m => ({ default: m.AgendaPage })));
@@ -444,6 +447,10 @@ export function App() {
           <Route path="facturacion/:id" element={<ComprobanteDetailPage />} />
           <Route path="solicitudes" element={<SolicitudesListPage />} />
           <Route path="solicitudes/:id" element={<SolicitudDetailPage />} />
+          {/* DGG-282 · Presupuestos (Captación) */}
+          <Route path="presupuestos" element={<PresupuestosListPage />} />
+          <Route path="presupuestos/nuevo" element={<PresupuestoWizardPage />} />
+          <Route path="presupuestos/:id" element={<PresupuestoWizardPage />} />
           <Route path="tramites" element={<TramitesListPage />} />
           <Route path="tramites/kanban" element={<TramitesKanbanPage />} />
           {/* 7.A · ruta legacy `/gerencia/tramites/:id` redirige al
