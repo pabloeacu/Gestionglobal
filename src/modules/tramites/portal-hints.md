@@ -69,7 +69,9 @@ const sla = computeSla(tramite);
 
 ## Hooks útiles
 
-- Realtime: `useRealtimeRefresh(['tramites','tramite_comentarios','tramite_adjuntos'], onChange)`
+- Realtime: `useRealtimeRefresh(['tramites','tramite_comentarios'], onChange)`
+  (la tabla `tramite_adjuntos` fue dada de baja — los adjuntos viven como
+  líneas en `tracking_lineas`; ver DGG-280 / mig 0780.)
 - Para una vista tipo card con SLA chip, mirá
   `src/modules/tramites/pages/TramitesKanbanPage.tsx`.
 
