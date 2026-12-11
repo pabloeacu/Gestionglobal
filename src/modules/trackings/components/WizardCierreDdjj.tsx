@@ -102,12 +102,17 @@ export function WizardCierreDdjj({
   // Modo único
   const [unicoDesc, setUnicoDesc] = useState('Declaración jurada anual (RPAC)');
   const [unicoPrecio, setUnicoPrecio] = useState('');
+  // OBS JL #7: de dónde sale el precio pre-cargado — 'base' = precio base del servicio
+  // (no hay tabulador vigente); cualquier otro valor = tabulador. Para que el $ no sea
+  // "un importe que no se cargó": el precio por consorcio es el valor ANUAL de la DDJJ.
+  const [origenPrecio, setOrigenPrecio] = useState<string | null>(null);
 
   function reset() {
     setPaso('modo');
     setRows([]);
     setResult(null);
     setUnicoPrecio('');
+    setOrigenPrecio(null);
     setLoading(false);
     setEmitiendo(false);
   }
@@ -141,6 +146,7 @@ export function WizardCierreDdjj({
           : Promise.resolve({ ok: false as const, error: { code: 'NO_SERV', message: '' } }),
       ]);
       const base = resP.ok ? resP.data.precio_total : 0;
+      if (resP.ok) setOrigenPrecio(resP.data.origen);
       if (resC.ok) {
         setRows((prev) => {
           const prevById = new Map(prev.map((r) => [r.consorcioId, r]));
@@ -171,9 +177,12 @@ export function WizardCierreDdjj({
 
   function irAUnico() {
     setPaso('unico');
-    if (servicioId && !unicoPrecio) {
+    if (servicioId) {
       void resolverPrecio(servicioId, { administracionId }).then((r) => {
-        if (r.ok) setUnicoPrecio(String(r.data.precio_total || 0));
+        if (r.ok) {
+          setOrigenPrecio(r.data.origen);
+          if (!unicoPrecio) setUnicoPrecio(String(r.data.precio_total || 0));
+        }
       });
     }
   }
@@ -421,8 +430,12 @@ export function WizardCierreDdjj({
             <span>
               Los comprobantes salen <strong>simples</strong> (sin ARCA) y, al ser de un emisor
               monotributo, <strong>no discriminan IVA</strong>. El comprobante fiscal por línea se
-              habilita cuando se active ARCA. El precio pre-cargado es el del tabulador del servicio;
-              editalo si corresponde.
+              habilita cuando se active ARCA. El precio por consorcio es el <strong>valor anual de la
+              DDJJ</strong>{origenPrecio === 'base'
+                ? <> (precio base del servicio — no hay tabulador vigente)</>
+                : origenPrecio
+                  ? <> (tabulador vigente del servicio)</>
+                  : null}; editalo si corresponde.
             </span>
           </div>
         </div>
@@ -447,6 +460,14 @@ export function WizardCierreDdjj({
               <Input value="Monotributo · sin IVA" disabled readOnly />
             </Field>
           </div>
+          <p className="text-xs text-brand-muted">
+            El monto es el <strong>valor anual de la DDJJ</strong>
+            {origenPrecio === 'base'
+              ? ' (precio base del servicio — no hay tabulador vigente)'
+              : origenPrecio
+                ? ' (tabulador vigente del servicio)'
+                : ''}; editalo si corresponde.
+          </p>
           <p className="text-xs text-brand-muted">
             Un comprobante simple a nombre de la administración. La deuda queda en su cuenta
             corriente; el trámite se cierra cuando esté cobrado.
