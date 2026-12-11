@@ -9727,10 +9727,9 @@ triangulitos de marca) para que tenga más diseño que el pie.
 presentación, cero lógica/datos): **FUNDPLATA mantiene el birrete EXACTO** (su campus sólo dicta
 cursos → el ícono académico aplica); **GG lo pierde** y en su lugar lleva el **motivo triangular de
 marca** (mismo lenguaje gráfico que `components/brand/TrianglesAccent.tsx` / banners premium): un
-cluster top-right donde estaba el birrete + uno top-left espejado y más tenue, enmarcando el lockup,
-a **6–17 % de opacidad** (la guía `gestionglobal-ui` pide 10–16 % en headers). El pie queda plano →
-**top ≠ bottom**. El cluster izquierdo se **pre-espeja por coordenadas** (x' = 200−x) en vez de
-`transform:scaleX(-1)`: html-to-image reconstruye el DOM al generar el PDF y un transform en un
-descendiente SVG no siempre se honra → coords espejadas = idéntico en preview y PDF. Sólo se tocó
+cluster **SÓLO del lado derecho** (top-right, donde estaba el birrete), a **6–17 % de opacidad** (la
+guía `gestionglobal-ui` pide 10–16 % en headers). El pie queda plano → **top ≠ bottom**. (Primero se
+probó con un segundo cluster top-left espejado enmarcando el lockup, pero **Pablo lo pidió sólo del
+lado derecho** al verlo en vivo → se quitó el izquierdo.) Sólo se tocó
 `src/modules/notas/lib/notaRender.ts` (`buildNotaPageHtml`). Build limpio + validación visual
-headless (corto/largo × ambos membretes) + QA en vivo.
+headless (corto/largo × ambos membretes) + QA en vivo (preview + PDF real).

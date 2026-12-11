@@ -177,28 +177,20 @@ export function buildNotaPageHtml(
   //  · GESTIÓN GLOBAL: GG es mucho más que cursos → el birrete NO corresponde
   //    (pedido de Pablo, DGG-281). En su lugar, motivo triangular de marca
   //    (mismo lenguaje gráfico que TrianglesAccent / banners premium): un cluster
-  //    top-right donde estaba el birrete + uno top-left espejado y más tenue,
-  //    enmarcando el lockup. Deja la parte superior con más diseño que el pie
+  //    SÓLO en el lado derecho (top-right), donde estaba el birrete (Pablo pidió
+  //    "solo del lado derecho"). Deja la parte superior con más diseño que el pie
   //    plano (top ≠ bottom, que antes eran idénticos). Opacidad 6–17% (la guía
   //    de marca pide 10–16% en headers) → textura sutil, legible sobre papel.
   const capFp = `<svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="${cyan}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;top:40px;left:${CONST_W - 86 - 58}px">
       <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>
     </svg>`;
-  // Paths del cluster canónico (TrianglesAccent, viewBox 0 0 200 200). El cluster
-  // izquierdo se ESPEJA pre-computando las coords (x' = 200 − x) en vez de usar
-  // transform:scaleX(-1): html-to-image reconstruye el DOM al generar el PDF y un
-  // transform en un descendiente SVG no siempre se honra → coords espejadas = mismo
-  // resultado en preview y en PDF, sin depender del soporte de transform.
+  // Cluster canónico (TrianglesAccent, viewBox 0 0 200 200), anclado SÓLO al
+  // borde derecho (donde estaba el birrete).
   const triR = ['M40 10 L90 10 L40 60 Z', 'M100 10 L150 10 L100 60 Z', 'M40 70 L90 70 L40 120 Z', 'M155 30 L185 30 L155 60 Z', 'M105 75 L135 75 L105 105 Z'];
-  const triL = ['M160 10 L110 10 L160 60 Z', 'M100 10 L50 10 L100 60 Z', 'M160 70 L110 70 L160 120 Z', 'M45 30 L15 30 L45 60 Z', 'M95 75 L65 75 L95 105 Z'];
-  const triCluster = (o: { size: number; side: 'left' | 'right'; paths: string[]; ops: number[] }): string => {
-    const paths = o.paths.map((d, i) => `<path d="${d}" opacity="${o.ops[i]}" />`).join('');
-    const sideCss = o.side === 'right' ? 'right:0' : 'left:0';
-    return `<svg aria-hidden="true" viewBox="0 0 200 200" width="${o.size}" height="${o.size}" fill="${cyan}" style="position:absolute;top:8px;${sideCss}"><g>${paths}</g></svg>`;
-  };
-  const triGG =
-    triCluster({ size: 150, side: 'right', paths: triR, ops: [0.17, 0.11, 0.08, 0.12, 0.055] }) +
-    triCluster({ size: 122, side: 'left', paths: triL, ops: [0.11, 0.07, 0.05, 0.08, 0.038] });
+  const triGG = ((size: number, ops: number[]) => {
+    const paths = triR.map((d, i) => `<path d="${d}" opacity="${ops[i]}" />`).join('');
+    return `<svg aria-hidden="true" viewBox="0 0 200 200" width="${size}" height="${size}" fill="${cyan}" style="position:absolute;top:8px;right:0"><g>${paths}</g></svg>`;
+  })(150, [0.17, 0.11, 0.08, 0.12, 0.055]);
   const headerDecoration = cfg.key === 'fundplata' ? capFp : triGG;
 
   return `
