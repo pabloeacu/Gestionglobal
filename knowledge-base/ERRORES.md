@@ -7510,3 +7510,93 @@ El fix original de E-GG-306 clasificó el carril transaccional por `prioridad <=
 - **Síntoma 2 (cazado por el pase §6 ADVERSARIAL):** el nodo "Mi certificado" del detalle de curso del alumno (`CursoDetalleAlumnoPage`, estado emitido) mostraba "…es verificable" + botón "Verificar autenticidad" (→`/verificar/EXT-`, que da `no_encontrado` tras 0775) + "Código: EXT-" para certs externos — ÚNICA superficie de alumno que quedó sin gatear (el `onDescargar` sí se había parcheado; el bloque de render no). **Fix:** gatear por `certificado.emisor_externo` (copy "emitido por GESTAR", sin botón Verificar, "Emitido por GESTAR" en vez de "Código").
 - **Causa raíz (§6 fan-out):** al enumerar los lectores del cert externo se cubrieron las descargas, pero se pasó por alto (a) que el bucket privado exige firma, y (b) que el detalle de curso tiene un bloque de RENDER del cert separado del handler de descarga. La doble auditoría (pase adversarial) + la prueba en vivo los destaparon — ninguno lo veía el build.
 - **Fecha / módulo:** 2026-12-09 · DGG-279 · `src/lib/storageUrls.ts` (reuso) + los 5 componentes de campus · commits 4aad7b7 + 5f7a199.
+
+## E-GG-329 (2026-12-10) — DGG-280 · 9 observaciones de JL sobre DDJJ (comprobante, adjuntos, precio, aviso)
+
+Bloque de observaciones de Jose Luis (operador) sobre la sección DDJJ (Declaraciones Juradas
+Anuales), tomadas de un Google Doc. Resueltas una por una con auditoría §6 por clúster. Los
+IDs de hallazgo con causa raíz propia van abajo; #1 ya estaba cerrado pre-chunk (modal "Pagar
+obligación", commit 78c054c).
+
+- **#1 — faltaba "Monotributista" en el selector Alícuota IVA del comprobante.** YA resuelto
+  pre-chunk (78c054c). El comprobante DDJJ es tipo X de un emisor monotributo → nunca discrimina
+  IVA; el selector se retiró y se muestra read-only "Monotributo · sin IVA".
+- **#2/#3 — el Concepto del comprobante no decía el AÑO y aparecía "Exento".** (correctness/UX)
+  - **#2 causa raíz:** la descripción de la línea DDJJ era `'Declaración jurada anual (RPAC)'`
+    sin el período. Como el precio por consorcio es el valor **anual** (ver DGG-280 en DECISIONES),
+    cada comprobante DEBE decir a qué año corresponde. **Fix:** el wizard (`WizardCierreDdjj`) y el
+    backstop RPC (`tramite_emitir_comprobantes_ddjj`, mig 0778) concatenan ` · {periodo}` leyendo
+    `tramites.periodo`. Backfill idempotente de los existentes (mig 0779): 4 ítems corregidos
+    (263→2025, 264/265/266→2026), 0 sin año. R18 smoke e2e OK.
+  - **#3 causa raíz:** el PDF y las grillas de detalle mostraban "Exento"/"No gravado" como alícuota
+    aun en comprobantes que NO discriminan IVA. **Fix:** `generateComprobantePdf.ts` no empuja esa
+    sub-etiqueta salvo A/B con emisor RI; la columna IVA de `ComprobanteDetailPage`/
+    `PortalComprobanteDetailPage` muestra `—` salvo tipo A/B.
+- **#4/#5 — la documentación/adjuntos cargados al crear la presentación NO aparecían en el
+  trámite** (tab vacío). (bug) **Causa raíz:** `WizardDdjjExterna.subirDocs` subía los archivos a
+  la tabla **huérfana** `tramite_adjuntos` (vía `subirAdjunto` de `tramites.ts`), que ninguna
+  superficie del tracking lee — el tab DOCUMENTACIÓN lee `tracking_lineas.archivos_urls`. **Fix**
+  (9cb20d5): `subirDocs` ahora sube por `subirAdjuntoTracking` (bucket `gestor-uploads`) y crea UNA
+  línea `documentacion_recibida` (`visible_cliente=false`, autor gerente → sin notificar al cliente,
+  verificado contra el guard del trigger). Los 3 archivos huérfanos de prod eran duplicados (los
+  mismos PDF ya re-subidos en una línea `gestor_avance` visible) → sin backfill. Baja del path
+  huérfano: ver **E-GG-331**.
+- **#6 — consorcios activos con "ABONO MENSUAL $0".** (no es bug) El KPI `monto_abono` de la ficha
+  del consorcio es un concepto de cartera **desacoplado** de la facturación DDJJ; para clientes
+  DDJJ-only está bien en $0. Se explicó a JL; sin cambio de código.
+- **#7 — en Cta Cte y Portal aparecían $20.000/consorcio "que no se habían definido".** (UX/data)
+  **Causa raíz:** `resolver_precio_servicio` cae a `precio_base` del servicio ($20.000) cuando no
+  hay tabulador vigente, y el único tabulador DDJJ ($18.000) **venció el 26/11/2026** →
+  silenciosamente pasó a facturar el base, sin que el wizard mostrara de dónde salía el número.
+  **Fix:** el wizard (`WizardCierreDdjj`) ahora **muestra** el origen del precio (tabulador vigente
+  vs precio base) y aclara que es el valor anual de la DDJJ por consorcio, editable. Pablo confirmó
+  $20.000 (base) como precio vigente → mig 0781 retira el tabulador vencido (ya expirado, no cambia
+  lo facturado; limpia el estado 'vencido'; 0 refs en `precio_audit`).
+- **#8 — cómo editar el importe del consorcio para que cambie en la Cta Cte.** (explicación) El
+  precio es editable por emisión en el wizard (columna Precio) y el default se administra en
+  **Servicios → Precios** (`/gerencia/servicios/:id`). Un cargo YA emitido no se re-deriva: se
+  cambia anulando+re-emitiendo o con una Nota de Crédito (DGG-259).
+- **#9 — el aviso "Aporte de gestoría PENDIENTE de revisión" se disparaba al comunicar avances al
+  cliente, sin nada pendiente.** → ver **E-GG-330**.
+- **Fecha / módulo:** 2026-12-10 · DGG-280 · `WizardCierreDdjj`, `WizardDdjjExterna`,
+  `TrackingDetailPage`, `generateComprobantePdf`, `Comprobante/PortalComprobanteDetailPage`,
+  `services/api/{tramites,trackings}.ts` · migs 0778-0782 · commits 962c633, 9cb20d5, 383372f,
+  a3e8ff0, 55c84a2.
+
+## E-GG-330 (2026-12-10) — DGG-280 #9: aviso "PENDIENTE de revisión" sin nada pendiente (incoherencia aviso↔display)
+
+- **Síntoma:** al enviarle avances/documentación chequeada a la clienta (Yazji, DDJJ), gerencia
+  recibía mails "Aporte de gestoría PENDIENTE de revisión: Declaraciones juradas anuales" aunque no
+  había nada que moderar.
+- **Causa raíz (§6-e):** el trigger `tracking_linea_on_insert` notificaba a gerencia por CUALQUIER
+  línea `categoria='gestor_avance'`, ignorando `moderacion_estado`. El único caso legítimo de
+  "pendiente" es el aporte de un **gestor externo** (nace `moderacion_estado='pendiente'`, mig 0215).
+  Cuando gerencia crea una línea `gestor_avance` para comunicarle al cliente (drawer;
+  `moderacion_estado=NULL`), no hay nada que moderar — el widget de moderación ya la excluía (filtra
+  `=='pendiente'`, `TrackingDetailPage.tsx:479`) pero el aviso salía igual.
+- **Fix (mig 0782):** el bloque de aviso `gestor_avance` exige `moderacion_estado='pendiente'`,
+  quedando 1:1 con el widget. `CREATE OR REPLACE` de función-trigger sin cambio de firma (R16);
+  sigue `SECURITY DEFINER` + `search_path` (R17).
+- **Verificado (§6 e2e, BEGIN/INSERT/ROLLBACK):** línea `gestor_avance` + `moderacion_estado=NULL`
+  (caso gerencia) → **0** avisos; línea + `='pendiente'` (gestor real) → **2** avisos (N
+  gerentes/operadores). Matriz estado×superficie coherente (campanita + email + widget usan el
+  mismo criterio). No retroactivo (trigger en INSERT; el aviso ya enviado a Yazji no se re-dispara).
+- **Prevención:** un aviso y la superficie que "muestra lo que te vamos a avisar" deben usar el
+  MISMO criterio de estado (§6-e). El productor (trigger) había quedado más laxo que el lector (widget).
+- **Fecha / módulo:** 2026-12-10 · DGG-280 · `tracking_linea_on_insert` · mig 0782 · commit 55c84a2.
+
+## E-GG-331 (2026-12-10) — DGG-280: baja del path huérfano `tramite_adjuntos`
+
+- **Contexto:** al resolver #4/#5 se confirmó que la tabla `tramite_adjuntos` y su API
+  (`getTramite`/`subirAdjunto`/`urlFirmadaAdjunto`/`eliminarAdjunto` en `tramites.ts`) eran un path
+  muerto: el único writer era `WizardDdjjExterna` (ya re-cableado) y `getTramite` no tenía ningún
+  caller. Las superficies del tracking leen `tracking_lineas`, no `tramite_adjuntos`.
+- **Baja (383372f + mig 0780):** snapshot de las 3 filas (duplicadas, ver E-GG-329 #4/#5) →
+  remoción del código muerto (tipos/interfaces/funciones) → `DROP TABLE tramite_adjuntos CASCADE`
+  (sólo 3 policies RLS colgaban, caídas por CASCADE; 0 FKs entrantes, 0 funciones dependientes) →
+  types regenerados (`tramite_adjuntos` → 0 refs) → `tsc` limpio. `getTramiteAdministracionId` es
+  OTRA función (la usa ProcesadorFinal) y se conservó.
+- **Pendiente manual:** el bucket de Storage `tramite-adjuntos` + sus 3 objetos no se pueden borrar
+  por SQL (`storage.protect_delete()`); se borran desde el dashboard de Supabase (flaggeado en la mig
+  y el commit). Son duplicados → sin pérdida de dato.
+- **Fecha / módulo:** 2026-12-10 · DGG-280 · `tramites.ts` · mig 0780 · commit 383372f.

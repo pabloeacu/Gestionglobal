@@ -9635,3 +9635,32 @@ post-graduación (banner, 30 días de gracia, cierre del trámite) se dispara s�
 - **Backfill:** Sanclaudio (14/10, directo sin notificar; trámite ya cerrado) + Baldonccini (hoy, vía RPC con mail+push).
 - **Auditoría §6** (recon + pase adversarial) + **prueba en vivo** (gerencia + verifier público) → 2 bugs cazados
   y fixeados in-chunk (E-GG-328: signed-URL del bucket privado + nodo cert sin gatear). Ver `project_cert_externo_gestar`.
+
+## DGG-280 · DDJJ — 9 observaciones de JL + precio anual por consorcio (2026-12-10, migs 0778-0782)
+
+Pablo pasó un Google Doc con 9 observaciones de Jose Luis (operador) sobre la sección DDJJ. Se
+resolvieron una por una con auditoría §6 por clúster (ver E-GG-329/330/331 para causas raíz).
+
+**Decisión de modelo de precio (aclaración de Pablo, clave):** el cargo de **$20.000 por
+consorcio NO es un abono mensual** — es el **precio base de la Declaración Jurada por consorcio,
+un cargo ANUAL** (por la DDJJ de todo un año, un consorcio paga ese valor). Por eso cada
+comprobante **debe** llevar el AÑO al que corresponde (#2). El campo `monto_abono` de la ficha del
+consorcio ("ABONO MENSUAL $0") es un concepto de cartera **desacoplado** de la facturación DDJJ —
+para clientes DDJJ-only está bien en $0 (#6), no es bug.
+
+**Decisión de precio vigente:** el tabulador DDJJ ($18.000) venció el 26/11/2026 y
+`resolver_precio_servicio` caía al `precio_base` del servicio ($20.000) en silencio. Pablo
+confirmó **$20.000 (precio base) como valor vigente** y pidió **retirar el tabulador vencido**
+(mig 0781; ya expirado → no cambia lo facturado, limpia el estado 'vencido'). El wizard ahora
+**muestra** de dónde sale el precio (tabulador vigente vs base) y que es el valor anual editable.
+
+**Resto:** comprobante DDJJ = tipo X de emisor monotributo → nunca discrimina IVA; se retiró el
+selector de alícuota (read-only "Monotributo · sin IVA") y se ocultó "Exento" del PDF/grillas
+(#1/#3). Los adjuntos del wizard pasaron de la tabla huérfana `tramite_adjuntos` a `tracking_lineas`
+(#4/#5) y se dio de baja el path muerto (E-GG-331). El aviso "PENDIENTE de revisión" ahora exige
+`moderacion_estado='pendiente'`, coherente con el widget de moderación (#9, E-GG-330). Editar el
+importe: por emisión en el wizard + default en Servicios → Precios; cargo emitido = anular/re-emitir
+o Nota de Crédito (#8).
+
+**Cierre:** auditoría §6 (REVISAR + EJERCITAR e2e BEGIN/ROLLBACK por clúster) + smoke R16/R17/R18 +
+prueba en vivo. Ver `project_ddjj_*` en memoria.
