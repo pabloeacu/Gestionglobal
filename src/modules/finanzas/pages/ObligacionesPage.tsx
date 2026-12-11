@@ -205,6 +205,12 @@ function PagarObligacionModal({ obligacion, onClose, onPaid }: { obligacion: Obl
   const [cajaId, setCajaId] = useState('');
   const [monto, setMonto] = useState(String(obligacion.saldo_pendiente));
   const [fecha, setFecha] = useState(hoyISO());
+  // El pago crea un movimiento en la caja; su descripción se prefillea con el mismo
+  // default que arma la RPC (Pago · proveedor · concepto) y es editable.
+  const [referencia, setReferencia] = useState('');
+  const [descripcion, setDescripcion] = useState(
+    `Pago · ${obligacion.proveedor_nombre} · ${obligacion.concepto.slice(0, 80)}`,
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -220,7 +226,11 @@ function PagarObligacionModal({ obligacion, onClose, onPaid }: { obligacion: Obl
     if (!m || m <= 0) { toast.error('Monto inválido'); return; }
     if (m > Number(obligacion.saldo_pendiente) + 0.001) { toast.error('El monto supera el saldo pendiente'); return; }
     setSaving(true);
-    const r = await registrarPagoEgreso({ egresoId: obligacion.id, cajaId, fecha, monto: m });
+    const r = await registrarPagoEgreso({
+      egresoId: obligacion.id, cajaId, fecha, monto: m,
+      referencia: referencia.trim() || null,
+      descripcion: descripcion.trim() || null,
+    });
     setSaving(false);
     if (!r.ok) { toast.error('No se pudo registrar el pago', { description: humanizeError(r.error) }); return; }
     toast.success('Pago registrado');
@@ -244,6 +254,12 @@ function PagarObligacionModal({ obligacion, onClose, onPaid }: { obligacion: Obl
         </div>
         <Field label="Monto" required hint="Default: el saldo pendiente (pago total).">
           <Input type="number" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} min={0} step="0.01" />
+        </Field>
+        <Field label="N° de operación" hint="Opcional · número de la transferencia o comprobante.">
+          <Input value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Ej: 0012345678" />
+        </Field>
+        <Field label="Descripción" hint="Cómo se ve el pago en la caja. Editala si querés.">
+          <Input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
         </Field>
       </div>
     </Modal>
