@@ -697,7 +697,7 @@ export function ComprobanteDetailPage() {
                         : '—'}
                     </td>
                     <td className="px-4 py-3 text-right tabular text-brand-muted">
-                      {it.alicuota_iva}
+                      {['A', 'B'].includes(comp.tipo) ? it.alicuota_iva : '—'}
                     </td>
                     <td className="px-4 py-3 text-right tabular">
                       {formatMoney(Number(it.subtotal))}

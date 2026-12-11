@@ -592,6 +592,7 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
           administracionId={result.administracion_id}
           servicioId={result.servicio_id}
           servicioNombre="Declaraciones juradas anuales (RPAC)"
+          periodo={periodo}
           onGenerado={() => {
             setCierreOpen(false);
             setFacturado(true);

@@ -1920,6 +1920,7 @@ export function TrackingDetailPage() {
           administracionId={data.administracion_id}
           servicioId={data.servicio_id}
           servicioNombre={data.servicio?.nombre ?? data.titulo}
+          periodo={data.periodo}
           onGenerado={() => {
             setDdjjWizardOpen(false);
             void load();

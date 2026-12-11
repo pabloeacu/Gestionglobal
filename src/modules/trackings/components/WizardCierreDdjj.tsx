@@ -11,7 +11,7 @@ import {
   Users,
   Landmark,
 } from 'lucide-react';
-import { Drawer, Button, Field, Input, Select } from '@/components/common';
+import { Drawer, Button, Field, Input } from '@/components/common';
 import { toast } from '@/lib/toast';
 import { humanizeError } from '@/lib/errors';
 import {
@@ -59,18 +59,19 @@ interface Props {
   administracionId: string;
   servicioId: string | null;
   servicioNombre?: string | null;
+  periodo?: string | null;
   onGenerado?: () => void;
 }
 
 type Paso = 'modo' | 'grilla' | 'unico' | 'done';
 
-const ALICUOTAS = ['exento', '21', '10.5', '27', 'no_gravado'] as const;
-
 // Fila de la grilla: datos presumidos del consorcio (read-only) + línea del comprobante.
 // La condición IVA se muestra (presumida) pero NO se edita acá — es dato maestro del
 // consorcio (se edita en su ficha); editarla inline mutaría el maestro para siempre,
 // no tendría efecto si factura con CUIT del admin, y dejaría drift si la emisión falla
-// (hallazgos B5/C-3/C-4 de la auditoría §6). Editable acá: precio y alícuota (línea).
+// (hallazgos B5/C-3/C-4 de la auditoría §6). Editable acá: precio (línea).
+// La alícuota IVA NO se pide (OBS JL #1/#3): el emisor es monotributo y el comprobante
+// sale tipo X, que no discrimina IVA. Se emite siempre 'exento' bajo el capó.
 interface GridRow {
   consorcioId: string;
   nombre: string;
@@ -78,7 +79,6 @@ interface GridRow {
   tipoDocumento: string;
   condicionIva: string; // presumida, read-only
   precio: string;       // editable
-  alicuota: string;     // editable
   incluir: boolean;
 }
 
@@ -89,6 +89,7 @@ export function WizardCierreDdjj({
   administracionId,
   servicioId,
   servicioNombre,
+  periodo,
   onGenerado,
 }: Props) {
   const [paso, setPaso] = useState<Paso>('modo');
@@ -101,7 +102,6 @@ export function WizardCierreDdjj({
   // Modo único
   const [unicoDesc, setUnicoDesc] = useState('Declaración jurada anual (RPAC)');
   const [unicoPrecio, setUnicoPrecio] = useState('');
-  const [unicoAlic, setUnicoAlic] = useState('exento');
 
   function reset() {
     setPaso('modo');
@@ -153,7 +153,6 @@ export function WizardCierreDdjj({
               tipoDocumento: c.tipo_documento,
               condicionIva: c.condicion_iva,
               precio: ex ? ex.precio : String(base || 0),
-              alicuota: ex ? ex.alicuota : 'exento',
               incluir: ex ? ex.incluir : true,
             };
           });
@@ -205,8 +204,8 @@ export function WizardCierreDdjj({
       consorcio_id: r.consorcioId,
       tipo: 'simple',
       precio: parseMoneyInput(r.precio),
-      alicuota_iva: r.alicuota,
-      descripcion: `Declaración jurada anual (RPAC) · ${r.nombre}`,
+      alicuota_iva: 'exento', // monotributo / tipo X → sin IVA (OBS JL #1)
+      descripcion: `Declaración jurada anual (RPAC)${periodo ? ` · ${periodo}` : ''} · ${r.nombre}`,
     }));
     const res = await emitirComprobantesDdjj(tramiteId, 'por_consorcio', lineas);
     setEmitiendo(false);
@@ -227,7 +226,7 @@ export function WizardCierreDdjj({
     }
     setEmitiendo(true);
     const res = await emitirComprobantesDdjj(tramiteId, 'unico', [
-      { tipo: 'simple', precio, alicuota_iva: unicoAlic, descripcion: unicoDesc.trim() || undefined },
+      { tipo: 'simple', precio, alicuota_iva: 'exento', descripcion: unicoDesc.trim() || undefined },
     ]);
     setEmitiendo(false);
     if (!res.ok) {
@@ -243,6 +242,12 @@ export function WizardCierreDdjj({
     if (!open) reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // OBS JL #2: el concepto del comprobante debe decir el año de la DDJJ. El período
+  // viene del trámite (tramites.periodo) por prop; prefijamos la descripción del modo único.
+  useEffect(() => {
+    if (open) setUnicoDesc(`Declaración jurada anual (RPAC)${periodo ? ` · ${periodo}` : ''}`);
+  }, [open, periodo]);
 
   return (
     <Drawer
@@ -368,7 +373,6 @@ export function WizardCierreDdjj({
                     <th className="px-3 py-2">Documento</th>
                     <th className="px-3 py-2">Cond. IVA</th>
                     <th className="px-3 py-2 text-right">Precio</th>
-                    <th className="px-3 py-2">Alícuota</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -405,19 +409,6 @@ export function WizardCierreDdjj({
                           className="w-28 text-right tabular"
                         />
                       </td>
-                      <td className="px-3 py-2">
-                        <Select
-                          value={r.alicuota}
-                          onChange={(e) => setRow(idx, { alicuota: e.target.value })}
-                          disabled={!r.incluir}
-                        >
-                          {ALICUOTAS.map((a) => (
-                            <option key={a} value={a}>
-                              {a === 'exento' ? 'Exento' : a === 'no_gravado' ? 'No gravado' : `${a}%`}
-                            </option>
-                          ))}
-                        </Select>
-                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -428,9 +419,10 @@ export function WizardCierreDdjj({
           <div className="flex items-start gap-2 rounded-xl border border-brand-cyan-pale/50 bg-brand-cyan-pale/10 p-3 text-xs leading-relaxed text-brand-ink/80">
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-brand-cyan" />
             <span>
-              Los comprobantes salen <strong>simples</strong> (sin ARCA). El comprobante fiscal por
-              línea se habilita cuando se active ARCA. El precio pre-cargado es el del tabulador del
-              servicio; editalo si corresponde.
+              Los comprobantes salen <strong>simples</strong> (sin ARCA) y, al ser de un emisor
+              monotributo, <strong>no discriminan IVA</strong>. El comprobante fiscal por línea se
+              habilita cuando se active ARCA. El precio pre-cargado es el del tabulador del servicio;
+              editalo si corresponde.
             </span>
           </div>
         </div>
@@ -451,14 +443,8 @@ export function WizardCierreDdjj({
                 placeholder="0"
               />
             </Field>
-            <Field label="Alícuota IVA">
-              <Select value={unicoAlic} onChange={(e) => setUnicoAlic(e.target.value)}>
-                {ALICUOTAS.map((a) => (
-                  <option key={a} value={a}>
-                    {a === 'exento' ? 'Exento' : a === 'no_gravado' ? 'No gravado' : `${a}%`}
-                  </option>
-                ))}
-              </Select>
+            <Field label="IVA">
+              <Input value="Monotributo · sin IVA" disabled readOnly />
             </Field>
           </div>
           <p className="text-xs text-brand-muted">

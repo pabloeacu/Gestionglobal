@@ -335,10 +335,9 @@ export async function generateComprobantePdf({
     if (Number(it.bonificacion_porc) > 0) {
       subParts.push(`Bonif. ${it.bonificacion_porc}%`);
     }
-    // Para X / monotributo: si la alícuota no es 21 (la "default invisible"),
-    // mostramos como nota; si es 21 no agregamos ruido visual.
-    if (!discriminaIva && it.alicuota_iva === 'exento') subParts.push('Exento');
-    else if (!discriminaIva && it.alicuota_iva === 'no_gravado') subParts.push('No gravado');
+    // OBS JL #3: en comprobantes X (monotributo, que no discriminan IVA) la etiqueta
+    // "Exento"/"No gravado" por renglón es ruido y confunde → no se muestra.
+    // (En facturas A/B que discriminan IVA el IVA va en su columna, no como sub-nota.)
 
     const cardH = subParts.length > 0 ? 14 : 10;
 
