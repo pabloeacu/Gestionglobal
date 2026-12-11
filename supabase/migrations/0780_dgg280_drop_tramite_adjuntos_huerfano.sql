@@ -1,0 +1,17 @@
+-- DGG-280 · baja del path HUÉRFANO `tramite_adjuntos`.
+-- El código que escribía/leía esta tabla (subirAdjunto, getTramite, urlFirmadaAdjunto,
+-- eliminarAdjunto, TramiteDetail) ya fue removido de services/api/tramites.ts — ninguna
+-- superficie viva la consumía (el detalle vivo es TrackingDetailPage, que lee
+-- tracking_lineas.archivos_urls + tramite_docs_cliente). El wizard DDJJ ya se reconectó
+-- al path vivo (subirAdjuntoTracking + agregarLinea).
+--
+-- Tenía 3 filas, todas de TRM-2026-00332 (Yazji), que son DUPLICADOS de archivos ya
+-- re-subidos y visibles en gestor-uploads. Snapshot pre-drop:
+--   /private/tmp/.../scratchpad/tramite_adjuntos_snapshot_pre_drop.json
+-- Operación destructiva autorizada explícitamente por Pablo (2026-12-10).
+-- Caen por CASCADE sus 3 policies (adj_admin_insert / adj_admin_select / adj_staff_all).
+--
+-- NOTA STORAGE: el bucket `tramite-adjuntos` + sus 3 objetos NO se pueden borrar por
+-- SQL (storage.protect_delete() lo bloquea by design). Quedan inaccesibles igual (sin
+-- código lector); borrar el bucket desde el dashboard de Storage de Supabase.
+DROP TABLE IF EXISTS public.tramite_adjuntos CASCADE;

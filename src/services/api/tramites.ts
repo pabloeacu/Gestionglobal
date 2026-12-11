@@ -1,7 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { ok, fail, type ApiResponse } from '@/lib/errors';
-import { normalizarAdjunto } from '@/lib/adjuntos';
-import type { Database, Json } from '@/types/database';
+import type { Database } from '@/types/database';
 
 // ============================================================================
 // Tipos
@@ -11,8 +10,6 @@ export type TramiteComentarioRow =
   Database['public']['Tables']['tramite_comentarios']['Row'];
 export type TramiteEventoRow =
   Database['public']['Tables']['tramite_eventos']['Row'];
-export type TramiteAdjuntoRow =
-  Database['public']['Tables']['tramite_adjuntos']['Row'];
 
 export const TRAMITE_ESTADOS = [
   'abierto',
@@ -456,102 +453,11 @@ export async function listMisTramites(): Promise<ApiResponse<TramiteListItem[]>>
 }
 
 // ============================================================================
-// Detalle de un trámite (con relaciones)
+// Detalle de un trámite — REMOVIDO (DGG-280). `getTramite` / `TramiteDetail`
+// leían `tramite_adjuntos` (tabla + bucket huérfanos, dados de baja). El detalle
+// vivo es `TrackingDetailPage`, que usa `getTracking` (tracking_lineas.archivos_urls
+// + tramite_docs_cliente). La página legacy `TramiteDetailPage` fue archivada (E-GG-01).
 // ============================================================================
-export interface TramiteDetail extends TramiteRow {
-  // DGG-95 · computed columns (PostgREST) — el detail las necesita para gatear el
-  // cambio de estado (cerrar impago / cancelar con comprobante) igual que la lista.
-  cobro_pendiente: boolean;
-  cobro_estado: 'parcial' | 'sin_cobranza' | null;
-  administracion: { id: string; nombre: string } | null;
-  consorcio: { id: string; nombre: string } | null;
-  comprobante: {
-    id: string;
-    tipo: string;
-    punto_venta: number;
-    numero: number | null;
-    total: number;
-  } | null;
-  submission: {
-    id: string;
-    formulario_id: string;
-    datos: Json;
-    created_at: string;
-  } | null;
-  asignado: { id: string; full_name: string | null; avatar_url: string | null } | null;
-  creador: { id: string; full_name: string | null } | null;
-  resolutor: { id: string; full_name: string | null } | null;
-  comentarios: TramiteComentarioRow[];
-  eventos: TramiteEventoRow[];
-  adjuntos: TramiteAdjuntoRow[];
-}
-
-/**
- * @deprecated PATH MUERTO (DGG-280 / OBS JL #4-#5). Lee de `tramite_adjuntos`, una
- * tabla HUÉRFANA que ninguna superficie viva consume — el detalle vivo es
- * `TrackingDetailPage`, que lee `tracking_lineas.archivos_urls` + `tramite_docs_cliente`
- * (ver `getTracking`). La página legacy `TramiteDetailPage` fue archivada (E-GG-01).
- * No usar en código nuevo. Pendiente de baja total (código + tabla + bucket) en un
- * chunk de limpieza dedicado.
- */
-export async function getTramite(id: string): Promise<ApiResponse<TramiteDetail>> {
-  const { data: t, error: e1 } = await supabase
-    .from('tramites')
-    .select(
-      `*,
-       cobro_pendiente,
-       cobro_estado,
-       administracion:administraciones(id,nombre),
-       consorcio:consorcios(id,nombre),
-       comprobante:comprobantes!tramites_comprobante_id_fkey(id,tipo,punto_venta,numero,total),
-       submission:formulario_submissions(id,formulario_id,datos,created_at),
-       asignado:profiles!tramites_asignado_a_fkey(id,full_name,avatar_url),
-       creador:profiles!tramites_created_by_fkey(id,full_name),
-       resolutor:profiles!tramites_resuelto_por_fkey(id,full_name)`,
-    )
-    .eq('id', id)
-    .single();
-  if (e1) return fail('TRAMITE_GET', e1.message, e1);
-
-  const [coms, evs, adjs] = await Promise.all([
-    supabase
-      .from('tramite_comentarios')
-      .select('*')
-      .eq('tramite_id', id)
-      .order('created_at', { ascending: true }),
-    supabase
-      .from('tramite_eventos')
-      .select('*')
-      .eq('tramite_id', id)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('tramite_adjuntos')
-      .select('*')
-      .eq('tramite_id', id)
-      .order('uploaded_at', { ascending: false }),
-  ]);
-
-  if (coms.error) return fail('TRAMITE_COMS', coms.error.message, coms.error);
-  if (evs.error) return fail('TRAMITE_EVS', evs.error.message, evs.error);
-  if (adjs.error) return fail('TRAMITE_ADJ', adjs.error.message, adjs.error);
-
-  return ok({
-    ...(t as unknown as TramiteRow & {
-      cobro_pendiente: boolean;
-      cobro_estado: TramiteDetail['cobro_estado'];
-      administracion: TramiteDetail['administracion'];
-      consorcio: TramiteDetail['consorcio'];
-      comprobante: TramiteDetail['comprobante'];
-      submission: TramiteDetail['submission'];
-      asignado: TramiteDetail['asignado'];
-      creador: TramiteDetail['creador'];
-      resolutor: TramiteDetail['resolutor'];
-    }),
-    comentarios: coms.data ?? [],
-    eventos: evs.data ?? [],
-    adjuntos: adjs.data ?? [],
-  });
-}
 
 // ============================================================================
 // CREATE / UPDATE
@@ -802,90 +708,18 @@ export async function addComentario(
 }
 
 // ============================================================================
-// Adjuntos
+// Adjuntos — REMOVIDO (DGG-280). `subirAdjunto` / `urlFirmadaAdjunto` /
+// `eliminarAdjunto` escribían/leían `tramite_adjuntos` (bucket `tramite-adjuntos`),
+// un path HUÉRFANO (ninguna superficie viva lo consumía) dado de baja junto con la
+// tabla y el bucket. Adjuntar al trámite = `subirAdjuntoTracking` + `agregarLinea`
+// (services/api/trackings.ts) → gestor-uploads → tracking_lineas.archivos_urls.
 // ============================================================================
-/**
- * @deprecated PATH MUERTO (DGG-280 / OBS JL #4-#5). Sube a `tramite_adjuntos`
- * (bucket `tramite-adjuntos`), que NINGUNA superficie viva lee → los archivos
- * quedaban invisibles en el trámite (regresión R15/E-GG-35). Para adjuntar al
- * trámite usar `subirAdjuntoTracking` + `agregarLinea` (gestor-uploads →
- * `tracking_lineas.archivos_urls`), que es lo que muestra la pestaña Documentación.
- * Sin llamadores desde el fix del wizard DDJJ. Pendiente de baja total.
- */
-export async function subirAdjunto(
-  tramite_id: string,
-  file: File,
-): Promise<ApiResponse<TramiteAdjuntoRow>> {
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return fail('NO_SESSION', 'Sin sesión activa');
-
-  // E-GG-40 sweep
-  const { safeStorageKey } = await import('@/lib/storageKeys');
-  const storage_path = `${tramite_id}/${Date.now()}_${safeStorageKey(file.name)}`;
-
-  // E-GG-171: re-tipar el cuerpo — el bucket valida el type del File, no la
-  // opción contentType (storage-js la ignora con Blob).
-  const cuerpo = normalizarAdjunto(file);
-  const upload = await supabase.storage
-    .from('tramite-adjuntos')
-    .upload(storage_path, cuerpo, {
-      cacheControl: '3600',
-      upsert: false,
-    });
-  if (upload.error) return fail('UPLOAD', upload.error.message, upload.error);
-
-  const { data, error } = await supabase
-    .from('tramite_adjuntos')
-    .insert({
-      tramite_id,
-      storage_path,
-      filename_original: file.name,
-      mime_type: cuerpo.type || null,
-      size_bytes: file.size,
-      subido_por: auth.user.id,
-    })
-    .select()
-    .single();
-  if (error) {
-    // best-effort: limpiar el blob que quedó huérfano
-    await supabase.storage.from('tramite-adjuntos').remove([storage_path]);
-    return fail('ADJ_INSERT', error.message, error);
-  }
-  return ok(data);
-}
-
-export async function urlFirmadaAdjunto(
-  storage_path: string,
-  segundos = 600,
-): Promise<ApiResponse<string>> {
-  const { data, error } = await supabase.storage
-    .from('tramite-adjuntos')
-    .createSignedUrl(storage_path, segundos);
-  if (error) return fail('SIGN_URL', error.message, error);
-  return ok(data.signedUrl);
-}
 
 // DGG-158 (2026-09-09) · Se eliminó `subirDocumentoFinalTramite`: el cierre ya
 // no adjunta ningún archivo (el certificado de curso lo emite la plataforma y
 // las constancias RPAC las manda el Estado directo al cliente). El bucket
 // `tramite-documento-final` se conserva para leer los documentos de trámites
 // cerrados ANTES de este cambio (se muestran en la ficha vía storageUrls).
-
-export async function eliminarAdjunto(
-  adjunto: TramiteAdjuntoRow,
-): Promise<ApiResponse<true>> {
-  const { error: e1 } = await supabase
-    .from('tramite_adjuntos')
-    .delete()
-    .eq('id', adjunto.id);
-  if (e1) return fail('ADJ_DELETE', e1.message, e1);
-
-  // best-effort: borrar el blob
-  await supabase.storage
-    .from('tramite-adjuntos')
-    .remove([adjunto.storage_path]);
-  return ok(true);
-}
 
 // ============================================================================
 // RPC: crear trámite desde submission

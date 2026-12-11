@@ -8355,55 +8355,6 @@ export type Database = {
         }
         Relationships: []
       }
-      tramite_adjuntos: {
-        Row: {
-          filename_original: string
-          id: string
-          mime_type: string | null
-          size_bytes: number | null
-          storage_path: string
-          subido_por: string | null
-          tramite_id: string
-          uploaded_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          filename_original: string
-          id?: string
-          mime_type?: string | null
-          size_bytes?: number | null
-          storage_path: string
-          subido_por?: string | null
-          tramite_id: string
-          uploaded_at?: string
-        }
-        Update: {
-          filename_original?: string
-          id?: string
-          mime_type?: string | null
-          size_bytes?: number | null
-          storage_path?: string
-          subido_por?: string | null
-          tramite_id?: string
-          uploaded_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "tramite_adjuntos_subido_por_fkey"
-            columns: ["subido_por"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tramite_adjuntos_tramite_id_fkey"
-            columns: ["tramite_id"]
-            isOneToOne: false
-            referencedRelation: "tramites"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       tramite_comentarios: {
         Row: {
           autor_id: string | null
@@ -10269,18 +10220,18 @@ export type Database = {
         }[]
       }
       cerrar_mi_sesion: { Args: { p_session_id: string }; Returns: boolean }
+      cert_externo_entregar: {
+        Args: {
+          p_emisor?: string
+          p_fecha_entrega?: string
+          p_matricula_id: string
+          p_pdf_url: string
+        }
+        Returns: string
+      }
       cert_marcar_celebracion_vista: {
         Args: { p_cert_id: string }
         Returns: undefined
-      }
-      cert_externo_entregar: {
-        Args: {
-          p_matricula_id: string
-          p_pdf_url: string
-          p_fecha_entrega?: string
-          p_emisor?: string
-        }
-        Returns: string
       }
       cert_marcar_descarga_alumno: {
         Args: { p_cert_id: string }
@@ -11007,7 +10958,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: {
           alumno_nombre: string
-          cert_entidad_externa: string | null
+          cert_entidad_externa: string
           curso_id: string
           curso_titulo: string
           egreso_desde: string
@@ -13133,6 +13084,10 @@ export type Database = {
         }
         Returns: Json
       }
+      tramite_cert_externo_pendiente: {
+        Args: { p_tramite_id: string }
+        Returns: Json
+      }
       tramite_cobro_resumen: { Args: { p_tramite_id: string }; Returns: Json }
       tramite_compartir_acceso: {
         Args: {
@@ -13142,10 +13097,6 @@ export type Database = {
           p_observaciones?: string
           p_tramite_id: string
         }
-        Returns: Json
-      }
-      tramite_cert_externo_pendiente: {
-        Args: { p_tramite_id: string }
         Returns: Json
       }
       tramite_ddjj_comunicar_presentacion: {
