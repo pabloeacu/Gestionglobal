@@ -9677,3 +9677,40 @@ wizard DDJJ queda diferido y gateado por ARCA (mig 0750). `ConsorcioFormDrawer` 
 
 **Cierre:** auditoría §6 (REVISAR + EJERCITAR e2e BEGIN/ROLLBACK por clúster) + smoke R16/R17/R18 +
 prueba en vivo. Ver `project_ddjj_*` en memoria.
+
+---
+
+## DGG-281 (2026-12-11) — Emisión de Notas: herramienta reutilizable de cartas institucionales (aditiva)
+
+**Qué.** Sección nueva **"Emisión de Notas"** en el panel de gerencia, con dos subsecciones:
+(A) **Notas FUNDPLATA** (membrete constancia: logo FundPlata + firmas Parente/Acuña) y (B) **Notas
+Gestión Global** (lockup estrella + "GESTIÓN GLOBAL" + firma tipeada "Lic. José L. Saveriano ·
+Gerencia"). Nace de la carta de las 5 becas al RPAC: Pablo pidió convertir ese one-off en una
+herramienta estable. El flujo calca el de **Generación de Consultoría Jurídica**: el usuario carga
+sólo **destinatario** (con biblioteca de "destinatarios usuales" — el RPAC viene semilla),
+**asunto** y **cuerpo** (con `**negritas**` y párrafos por línea en blanco); membrete, fecha, firmas,
+pie y layout se arman solos. Alcance **completo (como CJ)**: form + preview WYSIWYG + historial +
+descarga PDF + envío por email con el PDF adjunto.
+
+**Decisión de diseño — totalmente aditivo (premisa de Pablo).** Cero cambios a flujos existentes.
+Tabla nueva `notas` + `nota_destinatarios` (RLS `is_staff`, GRANTs R6), 9 RPCs SECURITY DEFINER
+(R5/R16), bucket privado `notas`, servicio `src/services/api/notas.ts` (R4), módulo
+`src/modules/notas/*`, edge `nota-enviar-pdf` (clon de `cj-enviar-pdf`, sender contacto@). De lo
+pre-existente SÓLO se tocó: `App.tsx` (lazy import + 2 rutas), `GerenciaLayout.tsx` (grupo de NAV),
+`database.ts` (regen aditivo). Nada de constancias/certificados/CJ se tocó (verificado por auditoría).
+
+**Render.** El PDF se arma browser-side (html-to-image `toPng` + jsPDF A4, host `data-gg-classic`
+para escapar el tema gg-brand — los PDFs van siempre clásicos), portando el autofit probado del
+generador puppeteer de constancias. El **preview** usa el MISMO `fitNotaInto` que el PDF → WYSIWYG
+real (coherencia aviso↔display, §6-e).
+
+**Membrete / firmantes.** FUNDPLATA = 2 firmas con imagen (Parente, Acuña) + footer "FUNDPLATA ·
+GESTIÓN GLOBAL". GG = 1 firma tipeada (no hay imagen de firma de Saveriano) + lockup `logo-color.png`
++ footer "GESTIÓN GLOBAL".
+
+**Cierre (premisa §5 inmejorable).** Doble auditoría §6 (3 agentes REVISAR + EJERCITAR e2e
+BEGIN/ROLLBACK de `nota_crear` como gerente) → **2 críticos + 3 menores, todos fixeados en el mismo
+chunk**: autofit roto (E-GG-333), edge 42501 silencioso al marcar enviado (E-GG-334), fecha no
+pinneada + gate asimétrico (E-GG-335). Smokes R16 (0 overloads) / R18 (e2e de la RPC) OK. Build
+limpio. Prueba en vivo del render (corto/largo × ambos membretes) headless + QA en Vercel.
+Migración **0784**. Ver `project_notas_emision` en memoria.

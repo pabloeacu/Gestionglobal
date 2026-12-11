@@ -46,6 +46,7 @@ const EmailQueuePage = lazy(() => import('@/modules/configuracion/pages/EmailQue
 const CorreosSuprimidosPage = lazy(() => import('@/modules/configuracion/pages/CorreosSuprimidosPage').then(m => ({ default: m.CorreosSuprimidosPage })));
 const UsuariosPage = lazy(() => import('@/modules/configuracion/pages/UsuariosPage').then(m => ({ default: m.UsuariosPage })));
 const GeneracionCjPage = lazy(() => import('@/modules/configuracion/pages/GeneracionCjPage').then(m => ({ default: m.GeneracionCjPage })));
+const NotasPage = lazy(() => import('@/modules/notas').then(m => ({ default: m.NotasPage })));
 const EncuestasCmPage = lazy(() => import('@/modules/configuracion/pages/EncuestasCmPage').then(m => ({ default: m.EncuestasCmPage })));
 const RecuperoListPage = lazy(() => import('@/modules/recupero').then(m => ({ default: m.RecuperoListPage })));
 const MorososPage = lazy(() => import('@/modules/recupero').then(m => ({ default: m.MorososPage })));
@@ -492,6 +493,9 @@ export function App() {
           <Route path="campus/plantillas" element={<CertificadoPlantillasPage />} />
           <Route path="campus/plantillas-constancia" element={<ConstanciaPlantillasPage />} />
           <Route path="campus/:id" element={<CursoEditorPage />} />
+          {/* DGG-281 · Emisión de Notas institucionales (aditivo) */}
+          <Route path="notas/fundplata" element={<NotasPage membrete="fundplata" />} />
+          <Route path="notas/gestion-global" element={<NotasPage membrete="gestion_global" />} />
           <Route path="reportes" element={<ReportesHubPage />} />
           <Route path="reportes/importador" element={<ImportadorPage />} />
           <Route path="analitica" element={<AnaliticaPage />} />

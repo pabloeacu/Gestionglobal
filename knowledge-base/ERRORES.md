@@ -7645,3 +7645,65 @@ obligación", commit 78c054c).
   aparte flaggeado). Con ARCA dormido, X es correcto e inevitable.
 - **Fecha / módulo:** 2026-12-11 · DGG-280 · `WizardCierreDdjj.tsx` · `generateComprobantePdf.ts` ·
   `ConsorcioFormDrawer.tsx` · 3 modales de emisión · mig 0783.
+
+## E-GG-333 (2026-12-11) — DGG-281: autofit de notas roto (break inalcanzable + `scrollHeight` excluye el margin del pie)
+
+- **Detectado en QA visual pre-push** (prueba en vivo headless del renderer, premisa §5): el módulo
+  nuevo de "Emisión de Notas" (`src/modules/notas/lib/notaRender.ts`) portó el autofit del generador
+  puppeteer de constancias con **dos bugs encadenados**:
+  1. **Break inalcanzable.** La condición de corte era `if (over <= -10) break` con
+     `over = scrollHeight − clientHeight`, que en un flex column de alto fijo es **siempre ≥ 0** → el
+     break nunca disparaba y el loop corría sus 40 iteraciones clampeando TODO al piso de compresión
+     (bodyFs 12.2 / lh 1.48), sobre-comprimiendo hasta una nota de 2 párrafos. (La carta de becas se
+     veía bien de pura casualidad por ser larga.)
+  2. **`scrollHeight` excluye el margin-bottom del último hijo.** Al cambiar el umbral a `over <= 0`,
+     las notas CORTAS ya salían aireadas, pero las LARGAS **pisaban el pie**: el bloque de firmas tiene
+     `margin-bottom: firmasMb(58px)` como franja de aire sobre el footer, y `scrollHeight` NO cuenta
+     ese margin → la medición daba por "entrada" una nota cuyas firmas se solapaban con el footer
+     ("Documento emitido por… · GESTIÓN GLOBAL"). Visible sólo en la nota de 6 párrafos.
+- **Causa raíz:** medir con `scrollHeight − clientHeight` es ciego al margin del último hijo y al
+  layout real del flex (con el `#spacer` que empuja las firmas al fondo). El "margen de seguridad"
+  `firmasMb` quedaba fuera de la cuenta.
+- **Fix:** medición por **posición real**. Se le puso `id="nota-firmas"` al bloque de firmas y el loop
+  calcula `firmasBottom = firmas.getBoundingClientRect().bottom − page.getBoundingClientRect().top`
+  (y dentro del `#page`, con el layout de verdad, `#spacer` activo) y corta en
+  `over = firmasBottom − (FOOTER_TOP − CLEARANCE) <= 0` (FOOTER_TOP = CONST_H−46, CLEARANCE 8px). Así
+  las notas cortas cortan en la MENOR compresión (aireadas, bodyFs 14) y las largas comprimen sólo lo
+  necesario para despejar el pie (validado headless: corta→bodyFs 14, larga 6 párrafos→bodyFs 13,
+  ambas `over=−4`, 0 colisión).
+- **Lección capitalizada:** cualquier autofit que mida contra `scrollHeight`/`clientHeight` debe
+  verificarse con un caso CORTO **y** uno LARGO antes de cerrar; el margin del último hijo no entra en
+  `scrollHeight`. La prueba en vivo (render real de ambos extremos) lo cazó donde el build limpio no.
+- **Fecha / módulo:** 2026-12-11 · DGG-281 · `src/modules/notas/lib/notaRender.ts` (`fitNotaInto`,
+  `buildNotaPageHtml`).
+
+## E-GG-334 (2026-12-11) — DGG-281: el edge marcaba "enviado" con una RPC `is_staff` bajo service_role → 42501 silencioso
+
+- **Detectado en doble auditoría §6** (agente B, confirmado e2e): el edge `nota-enviar-pdf` enviaba el
+  mail OK pero marcaba la nota como enviada llamando `admin.rpc('nota_marcar_enviado', …)` con el
+  cliente **service_role**. Esa RPC tenía el gate `private.is_staff()`; bajo service_role
+  `auth.uid()` es NULL → `is_staff()` = false → la RPC lanza **42501**. El error no se chequeaba
+  (se tragaba) → el mail salía pero `last_emailed_at`/`last_emailed_to` **nunca** se seteaban → la
+  grilla mostraba "nunca enviado" para siempre.
+- **Misma clase que E-GG-325** (assert/gate de tenancy o staff falla en contextos sin JWT de usuario:
+  cron, trigger, service_role). La fuente de verdad del "enviado" quedaba muda.
+- **Fix:** el edge marca con **UPDATE directo** `admin.from('notas').update({last_emailed_at,
+  last_emailed_to}).eq('id', …)` — service_role bypassa RLS, igual que `cj-enviar-pdf` — con
+  `console.error` si falla. La RPC `nota_marcar_enviado` quedó muerta: se **eliminó de la migración
+  0784 y se dropeó de la BD** (quedan 9 RPCs del módulo), y se regeneraron los types. Smoke R16
+  (overloads) = 0 filas.
+- **Fecha / módulo:** 2026-12-11 · DGG-281 · `supabase/functions/nota-enviar-pdf/index.ts` ·
+  mig 0784 (drop de la RPC muerta).
+
+## E-GG-335 (2026-12-11) — DGG-281: menores de notas (fecha no pinneada + gate del edge asimétrico al de la RPC)
+
+- **(a) Fecha no congelada.** `toRenderContent`/preview derivaban la fecha larga de "hoy" en vez de
+  `created_at` → re-descargar una nota vieja le reimprimía la fecha actual (incoherencia con el PDF ya
+  enviado). Fix: `fecha: new Date(n.created_at)` en `toRenderContent` y en el memo de preview.
+- **(b) Gate del edge más estricto que la RPC.** El edge aceptaba sólo `role === 'gerente'`, pero las
+  policies y RPCs del módulo usan `private.is_staff()` = `gerente|operador`. Un operador podía crear y
+  ver notas pero no enviarlas por mail. Fix: el edge acepta `gerente|operador` (alineado a `is_staff`).
+- **Origen:** doble auditoría §6 (agentes A/C). Ninguno rompía datos; se saldaron en el mismo chunk
+  por la premisa "inmejorable / cero pendientes".
+- **Fecha / módulo:** 2026-12-11 · DGG-281 · `src/modules/notas/pages/NotasPage.tsx` ·
+  `supabase/functions/nota-enviar-pdf/index.ts`.

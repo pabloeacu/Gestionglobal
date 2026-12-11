@@ -20,6 +20,7 @@ import {
   Megaphone,
   ShieldCheck,
   Newspaper,
+  FileSignature,
 } from 'lucide-react';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { LandingCoverBadge } from './LandingCoverBadge';
@@ -108,6 +109,14 @@ const NAV: NavGroup[] = [
   },
   { label: 'Campus', to: '/gerencia/campus', icon: GraduationCap },
   { label: 'Comunicaciones', to: '/gerencia/comunicaciones', icon: Megaphone },
+  {
+    label: 'Emisión de Notas',
+    icon: FileSignature,
+    children: [
+      { label: 'Notas FUNDPLATA', to: '/gerencia/notas/fundplata' },
+      { label: 'Notas Gestión Global', to: '/gerencia/notas/gestion-global' },
+    ],
+  },
   { label: 'LexPH', to: '/gerencia/contenidos', icon: Newspaper },
   {
     label: 'Analítica',

@@ -6018,6 +6018,95 @@ export type Database = {
           },
         ]
       }
+      nota_destinatarios: {
+        Row: {
+          bloque: string
+          created_at: string
+          created_by: string | null
+          email: string | null
+          id: string
+          nombre: string
+          orden: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          bloque: string
+          created_at?: string
+          created_by?: string | null
+          email?: string | null
+          id?: string
+          nombre: string
+          orden?: number
+          updated_at?: string
+        }
+        Update: {
+          bloque?: string
+          created_at?: string
+          created_by?: string | null
+          email?: string | null
+          id?: string
+          nombre?: string
+          orden?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      notas: {
+        Row: {
+          asunto: string
+          created_at: string
+          created_by: string | null
+          cuerpo: string
+          destinatario_bloque: string
+          destinatario_email: string | null
+          destinatario_nombre: string
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          lugar: string
+          membrete: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          asunto: string
+          created_at?: string
+          created_by?: string | null
+          cuerpo?: string
+          destinatario_bloque: string
+          destinatario_email?: string | null
+          destinatario_nombre: string
+          id?: string
+          last_emailed_at?: string | null
+          last_emailed_to?: string | null
+          lugar?: string
+          membrete: string
+          pdf_generated_at?: string | null
+          pdf_storage_path?: string | null
+          updated_at?: string
+        }
+        Update: {
+          asunto?: string
+          created_at?: string
+          created_by?: string | null
+          cuerpo?: string
+          destinatario_bloque?: string
+          destinatario_email?: string | null
+          destinatario_nombre?: string
+          id?: string
+          last_emailed_at?: string | null
+          last_emailed_to?: string | null
+          lugar?: string
+          membrete?: string
+          pdf_generated_at?: string | null
+          pdf_storage_path?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       notificaciones_internas: {
         Row: {
           archivado_at: string | null
@@ -12287,6 +12376,182 @@ export type Database = {
       mkt_import_aplicar: { Args: Record<PropertyKey, never>; Returns: Json }
       nombre_pila_federal: { Args: { p_nombre: string }; Returns: string }
       normalizar_nombre: { Args: { p: string }; Returns: string }
+      nota_actualizar: {
+        Args: {
+          p_asunto: string
+          p_cuerpo: string
+          p_destinatario_bloque: string
+          p_destinatario_email: string
+          p_destinatario_nombre: string
+          p_id: string
+          p_lugar: string
+          p_membrete: string
+        }
+        Returns: {
+          asunto: string
+          created_at: string
+          created_by: string | null
+          cuerpo: string
+          destinatario_bloque: string
+          destinatario_email: string | null
+          destinatario_nombre: string
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          lugar: string
+          membrete: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "notas"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      nota_crear: {
+        Args: {
+          p_asunto: string
+          p_cuerpo: string
+          p_destinatario_bloque: string
+          p_destinatario_email: string
+          p_destinatario_nombre: string
+          p_lugar: string
+          p_membrete: string
+        }
+        Returns: {
+          asunto: string
+          created_at: string
+          created_by: string | null
+          cuerpo: string
+          destinatario_bloque: string
+          destinatario_email: string | null
+          destinatario_nombre: string
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          lugar: string
+          membrete: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "notas"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      nota_destinatario_crear: {
+        Args: { p_bloque: string; p_email: string; p_nombre: string }
+        Returns: {
+          bloque: string
+          created_at: string
+          created_by: string | null
+          email: string | null
+          id: string
+          nombre: string
+          orden: number
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "nota_destinatarios"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      nota_destinatario_eliminar: { Args: { p_id: string }; Returns: undefined }
+      nota_destinatarios_listar: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          bloque: string
+          created_at: string
+          created_by: string | null
+          email: string | null
+          id: string
+          nombre: string
+          orden: number
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "nota_destinatarios"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      nota_eliminar: { Args: { p_id: string }; Returns: undefined }
+      nota_get: {
+        Args: { p_id: string }
+        Returns: {
+          asunto: string
+          created_at: string
+          created_by: string | null
+          cuerpo: string
+          destinatario_bloque: string
+          destinatario_email: string | null
+          destinatario_nombre: string
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          lugar: string
+          membrete: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "notas"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      nota_marcar_pdf: {
+        Args: { p_id: string; p_storage_path: string }
+        Returns: {
+          asunto: string
+          created_at: string
+          created_by: string | null
+          cuerpo: string
+          destinatario_bloque: string
+          destinatario_email: string | null
+          destinatario_nombre: string
+          id: string
+          last_emailed_at: string | null
+          last_emailed_to: string | null
+          lugar: string
+          membrete: string
+          pdf_generated_at: string | null
+          pdf_storage_path: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "notas"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      notas_listar: {
+        Args: { p_membrete: string }
+        Returns: {
+          asunto: string
+          created_at: string
+          destinatario_email: string
+          destinatario_nombre: string
+          id: string
+          last_emailed_at: string
+          last_emailed_to: string
+          membrete: string
+          pdf_generated_at: string
+          pdf_storage_path: string
+        }[]
+      }
       notif_archivar: { Args: { p_id: string }; Returns: boolean }
       notif_archivar_todas: {
         Args: Record<PropertyKey, never>
