@@ -7596,7 +7596,11 @@ obligación", commit 78c054c).
   (sólo 3 policies RLS colgaban, caídas por CASCADE; 0 FKs entrantes, 0 funciones dependientes) →
   types regenerados (`tramite_adjuntos` → 0 refs) → `tsc` limpio. `getTramiteAdministracionId` es
   OTRA función (la usa ProcesadorFinal) y se conservó.
-- **Pendiente manual:** el bucket de Storage `tramite-adjuntos` + sus 3 objetos no se pueden borrar
-  por SQL (`storage.protect_delete()`); se borran desde el dashboard de Supabase (flaggeado en la mig
-  y el commit). Son duplicados → sin pérdida de dato.
-- **Fecha / módulo:** 2026-12-10 · DGG-280 · `tramites.ts` · mig 0780 · commit 383372f.
+- **Storage (RESUELTO 2026-12-11, commit ea43522):** el bucket `tramite-adjuntos` + sus 3 objetos
+  (no borrables por SQL por `storage.protect_delete()`) se eliminaron desde el dashboard de Supabase.
+  Antes se verificó: 0 referencias vivas en código (sólo comentarios + 1 hint stale en
+  `portal-hints.md`, corregido) y 0 en BD; eran copias muertas del circuito viejo — los docs reales
+  del trámite viven en `gestor-uploads` (verificado post-baja: bucket=0, objetos=0, 3 docs reales de
+  Yazji + su línea intactos). Lección: cuando una baja de tabla con bucket asociado se tope con
+  `storage.protect_delete()`, el borrado del bucket va por dashboard, no por SQL.
+- **Fecha / módulo:** 2026-12-10/11 · DGG-280 · `tramites.ts` · mig 0780 · commits 383372f + ea43522.
