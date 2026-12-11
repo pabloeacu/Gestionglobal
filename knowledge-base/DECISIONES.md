@@ -9714,3 +9714,23 @@ chunk**: autofit roto (E-GG-333), edge 42501 silencioso al marcar enviado (E-GG-
 pinneada + gate asimétrico (E-GG-335). Smokes R16 (0 overloads) / R18 (e2e de la RPC) OK. Build
 limpio. Prueba en vivo del render (corto/largo × ambos membretes) headless + QA en Vercel.
 Migración **0784**. Ver `project_notas_emision` en memoria.
+
+### DGG-281.a (2026-12-11) — Cabecera del membrete GG: fuera birrete, entra motivo triangular de marca
+
+**Pedido de Pablo.** (1) El **birrete** (ícono académico) NO corresponde en Gestión Global: GG es
+mucho más que dar cursos; dentro del campus el único que sólo dicta cursos es FUNDPLATA. (2) En el
+documento, la banda superior y la inferior eran **idénticas** (dos barras cian planas) → aprovechar
+el espacio y darle a la **parte superior** de GG algo más propio del estilo corporativo (los
+triangulitos de marca) para que tenga más diseño que el pie.
+
+**Decisión.** La decoración de cabecera pasa a ser **condicional por membrete** (cambio aditivo, sólo
+presentación, cero lógica/datos): **FUNDPLATA mantiene el birrete EXACTO** (su campus sólo dicta
+cursos → el ícono académico aplica); **GG lo pierde** y en su lugar lleva el **motivo triangular de
+marca** (mismo lenguaje gráfico que `components/brand/TrianglesAccent.tsx` / banners premium): un
+cluster top-right donde estaba el birrete + uno top-left espejado y más tenue, enmarcando el lockup,
+a **6–17 % de opacidad** (la guía `gestionglobal-ui` pide 10–16 % en headers). El pie queda plano →
+**top ≠ bottom**. El cluster izquierdo se **pre-espeja por coordenadas** (x' = 200−x) en vez de
+`transform:scaleX(-1)`: html-to-image reconstruye el DOM al generar el PDF y un transform en un
+descendiente SVG no siempre se honra → coords espejadas = idéntico en preview y PDF. Sólo se tocó
+`src/modules/notas/lib/notaRender.ts` (`buildNotaPageHtml`). Build limpio + validación visual
+headless (corto/largo × ambos membretes) + QA en vivo.
