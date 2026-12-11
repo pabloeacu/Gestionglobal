@@ -486,6 +486,14 @@ export interface TramiteDetail extends TramiteRow {
   adjuntos: TramiteAdjuntoRow[];
 }
 
+/**
+ * @deprecated PATH MUERTO (DGG-280 / OBS JL #4-#5). Lee de `tramite_adjuntos`, una
+ * tabla HUÉRFANA que ninguna superficie viva consume — el detalle vivo es
+ * `TrackingDetailPage`, que lee `tracking_lineas.archivos_urls` + `tramite_docs_cliente`
+ * (ver `getTracking`). La página legacy `TramiteDetailPage` fue archivada (E-GG-01).
+ * No usar en código nuevo. Pendiente de baja total (código + tabla + bucket) en un
+ * chunk de limpieza dedicado.
+ */
 export async function getTramite(id: string): Promise<ApiResponse<TramiteDetail>> {
   const { data: t, error: e1 } = await supabase
     .from('tramites')
@@ -796,6 +804,14 @@ export async function addComentario(
 // ============================================================================
 // Adjuntos
 // ============================================================================
+/**
+ * @deprecated PATH MUERTO (DGG-280 / OBS JL #4-#5). Sube a `tramite_adjuntos`
+ * (bucket `tramite-adjuntos`), que NINGUNA superficie viva lee → los archivos
+ * quedaban invisibles en el trámite (regresión R15/E-GG-35). Para adjuntar al
+ * trámite usar `subirAdjuntoTracking` + `agregarLinea` (gestor-uploads →
+ * `tracking_lineas.archivos_urls`), que es lo que muestra la pestaña Documentación.
+ * Sin llamadores desde el fix del wizard DDJJ. Pendiente de baja total.
+ */
 export async function subirAdjunto(
   tramite_id: string,
   file: File,

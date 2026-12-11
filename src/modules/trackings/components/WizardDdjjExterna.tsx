@@ -26,7 +26,7 @@ import {
 } from '@/services/api/administraciones';
 import { fetchAccesoEstado, altaClientePortal, type AccesoEstado } from '@/services/api/usuarios';
 import { iniciarDdjjExterna, type DdjjExternaResult } from '@/services/api/ddjjExterna';
-import { subirAdjunto } from '@/services/api/tramites';
+import { subirAdjuntoTracking, agregarLinea } from '@/services/api/trackings';
 import { WizardCierreDdjj } from './WizardCierreDdjj';
 
 type Paso = 'cliente' | 'presentacion' | 'procesando' | 'done';
@@ -267,13 +267,31 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
     toast.success('Presentación DDJJ creada');
   }
 
+  // OBS JL #4/#5: los adjuntos del wizard deben aparecer en la pestaña Documentación del
+  // trámite. Antes se subían a `tramite_adjuntos` (bucket tramite-adjuntos), una tabla que
+  // NINGUNA superficie viva lee (la pestaña lee tracking_lineas.archivos_urls) → quedaban
+  // invisibles (regresión tipo R15/E-GG-35). Ahora se suben a `gestor-uploads` y se
+  // registran en UNA línea 'documentacion_recibida' (interna, no visible al cliente, no
+  // dispara avisos) → aparecen en Documentación, en el timeline y en el PDF del trámite.
   async function subirDocs(files: FileList | null) {
     if (!files || files.length === 0 || !result) return;
     setSubiendo(true);
+    const urls: string[] = [];
+    const nombres: string[] = [];
     for (const file of Array.from(files)) {
-      const res = await subirAdjunto(result.tramite_id, file);
-      if (res.ok) setAdjuntos((p) => [...p, file.name]);
-      else toast.error(`No se pudo subir ${file.name}`, { description: humanizeError(res.error) });
+      const up = await subirAdjuntoTracking(result.tramite_id, file);
+      if (up.ok) { urls.push(up.data); nombres.push(file.name); }
+      else toast.error(`No se pudo subir ${file.name}`, { description: humanizeError(up.error) });
+    }
+    if (urls.length > 0) {
+      const linea = await agregarLinea(result.tramite_id, {
+        categoria: 'documentacion_recibida',
+        descripcion: `Documentación adjuntada al crear la presentación (${nombres.join(', ')})`,
+        archivos_urls: urls,
+        visible_cliente: false,
+      });
+      if (linea.ok) setAdjuntos((p) => [...p, ...nombres]);
+      else toast.error('No se pudieron registrar los adjuntos en el trámite', { description: humanizeError(linea.error) });
     }
     setSubiendo(false);
     if (fileRef.current) fileRef.current.value = '';
