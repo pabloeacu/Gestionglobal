@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Plus, Wallet, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { Button, Field, Input, Modal, Select, Tabs, type TabItem, useConfirm, usePrompt } from '@/components/common';
+import { Button, Field, Input, Modal, Select, Tabs, Textarea, type TabItem, useConfirm, usePrompt } from '@/components/common';
 import { toast } from '@/lib/toast';
 import { humanizeError } from '@/lib/errors';
 import { hoyISO } from '@/lib/dates';
@@ -206,10 +206,12 @@ function PagarObligacionModal({ obligacion, onClose, onPaid }: { obligacion: Obl
   const [monto, setMonto] = useState(String(obligacion.saldo_pendiente));
   const [fecha, setFecha] = useState(hoyISO());
   // El pago crea un movimiento en la caja; su descripción se prefillea con el mismo
-  // default que arma la RPC (Pago · proveedor · concepto) y es editable.
+  // default que arma la RPC (Pago · proveedor · concepto COMPLETO) y es editable.
+  // DGG-280 (E-GG-338): antes cortaba el concepto a 80 chars (`slice(0, 80)`) y el
+  // movimiento de caja quedaba con la descripción incompleta.
   const [referencia, setReferencia] = useState('');
   const [descripcion, setDescripcion] = useState(
-    `Pago · ${obligacion.proveedor_nombre} · ${obligacion.concepto.slice(0, 80)}`,
+    `Pago · ${obligacion.proveedor_nombre} · ${obligacion.concepto}`,
   );
   const [saving, setSaving] = useState(false);
 
@@ -244,6 +246,17 @@ function PagarObligacionModal({ obligacion, onClose, onPaid }: { obligacion: Obl
         <p className="rounded-lg bg-slate-50 p-2 text-sm text-brand-muted">
           {obligacion.concepto} · Saldo <b className="text-brand-ink">{formatMoneyExact(Number(obligacion.saldo_pendiente))}</b> de {formatMoneyExact(Number(obligacion.total))}
         </p>
+        {/* DGG-280: aviso de impacto al partner. El costo impacta al partner por
+            DEVENGADO (apenas se carga la obligación), no al pagarlo → aclaramos acá
+            para que el pago no se lea como "no impactó en el partner". */}
+        {obligacion.partner_nombre && (
+          <div className="rounded-lg border border-brand-cyan/30 bg-brand-cyan/5 p-2.5 text-xs leading-relaxed text-brand-ink">
+            <span className="font-semibold">Atribuido a {obligacion.partner_nombre}.</span>{' '}
+            El costo ya impacta su rentabilidad (criterio devengado) desde que se cargó la
+            obligación — pagarlo sólo cambia el estado a “Pagado”, no lo vuelve a contar. Se
+            ve en <span className="font-semibold">Partners › {obligacion.partner_nombre} › Resumen de cuenta</span>.
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Caja" required>
             <Select value={cajaId} onChange={(e) => setCajaId(e.target.value)}>
@@ -259,7 +272,9 @@ function PagarObligacionModal({ obligacion, onClose, onPaid }: { obligacion: Obl
           <Input value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Ej: 0012345678" />
         </Field>
         <Field label="Descripción" hint="Cómo se ve el pago en la caja. Editala si querés.">
-          <Input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
+          {/* DGG-280: Textarea (no Input) para ver completa la descripción, que suele
+              superar una línea (conceptos largos de obligaciones de infraestructura). */}
+          <Textarea value={descripcion} onChange={(e) => setDescripcion(e.target.value)} rows={2} />
         </Field>
       </div>
     </Modal>

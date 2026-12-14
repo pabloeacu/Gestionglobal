@@ -7788,3 +7788,60 @@ obligación", commit 78c054c).
   driftear, se reconcilia a mano desde Servicios. Flaggeado aquí para que quede escrito, no en el aire.
 - **Fecha / módulo:** 2026-12-14 · DGG-282 (side-fix) · mig
   `0786_dgg282_reconciliar_tabulador_base_precio_publico.sql` (sólo dato, sin código nuevo).
+
+## E-GG-338 · La descripción de la obligación no se transcribe COMPLETA al movimiento de caja al pagar
+- **Síntoma:** JL (reporte DGG-280, pág. 5/6 del doc de observaciones): *"Las Descripciones de
+  las Obligaciones a Pagar cuando se imputan a la Caja No se transcribe Completa en los
+  Movimientos de esa Caja"*; aclaración suya: *"Si lo completás en la Edición de la Descripción
+  antes de presionar PAGAR, luego Sí aparece completo en los Movimientos"*. Caso: pago de la
+  obligación de Supabase (concepto largo) → el movimiento de caja mostraba la descripción cortada.
+- **Causa raíz:** truncado a 80 caracteres en **DOS** lugares que debían coincidir (R14):
+  (1) el prefill del campo "Descripción" del modal de pago (`ObligacionesPage` ·
+  `concepto.slice(0, 80)`), y (2) el default server-side de la RPC `registrar_pago_egreso`
+  (`'Pago · ' || proveedor || ' · ' || left(v_eg.concepto, 80)`). Los conceptos de las
+  obligaciones de infraestructura ("la base de datos, el login de usuarios, los archivos y las
+  funciones · USD 66 · TC …") superan 80 chars → la descripción quedaba cortada salvo que el
+  usuario la completara a mano. Incoherencia extra: la MISMA obligación mostraba el concepto
+  **completo** en la sábana del partner (`proveedor || ' · ' || concepto`, sin cap) → aviso↔display
+  inconsistente (§6-e).
+- **Fix (mig `0787`, aditivo + backfill):** la RPC y el prefill ahora usan el concepto **completo**
+  (`movimientos.descripcion` es `text`, sin límite). Backfill acotado y seguro: sólo movimientos
+  `origen='pago_egreso'` cuya descripción sea un **prefijo case-insensitive** del auto-default,
+  más corta que él, y que ya incluya el prefijo `"Pago · <proveedor> · "` entero (⇒ lo recortado
+  fue el concepto, no un texto a mano). Cubre el drift de capitalización (`"La Base"` vs `"la base"`
+  por edición posterior del concepto). Dejó completas la de Supabase ($85.800) y las casillas de
+  Google; una casilla con doble-espacio quedó intacta (ya estaba completa, no truncada). Front:
+  el campo pasó de `<Input>` a `<Textarea rows={2}>` para ver de un vistazo la descripción larga.
+- **Prevención:** paridad prefill-front ↔ default-RPC ↔ descripción-en-sábana (los tres arman
+  `Pago · proveedor · concepto` completo). Cualquier `slice(0, N)`/`left(col, N)` sobre texto que
+  el usuario espera completo es sospechoso (cf. R20 para storage keys; acá es display).
+- **Verificación:** doble auditoría §6 (3 agentes: migración/backfill · contabilidad partner ·
+  frontend) → todo OK. EJERCITAR e2e R18: `emitir_egreso(concepto>80) + registrar_pago_egreso(NULL)`
+  → movimiento con descripción completa (182 chars, `ok=true`), BEGIN/ROLLBACK. R16: 0 overloads.
+- **Fecha / módulo:** 2026-12-14 · DGG-280 (Finanzas / Obligaciones) · mig
+  `0787_dgg280_fix_descripcion_pago_egreso_completa.sql` + `ObligacionesPage.tsx`.
+
+## E-GG-339 · "Ambos gastos no impactaron en el PARTNER" — NO era bug: es devengado + hueco de visibilidad
+- **Síntoma:** JL (reporte DGG-280, pág. 5) atribuyó dos obligaciones de egreso (Supabase, Vercel)
+  al partner FundPlata (convenio 50/50) y reportó: *"Ambos Gastos No Impactaron en el PARTNER"*.
+- **Causa raíz (NO es bug de datos/cálculo):** el costo impacta al partner por criterio
+  **DEVENGADO** — entra en su rentabilidad **apenas se carga la obligación**, no al pagarla.
+  Pagar la obligación sólo cambia el chip Impago→Pagado; volver a sumarla sería doble conteo.
+  El impacto estaba y es correcto: verificado e2e en prod — las 4 obligaciones (Supabase/Vercel,
+  oct+nov) aparecen en `partner_sabana` de FundPlata al 50% (participación 42.900 / 44.825 /
+  24.960 / 26.080), con el pago `origen='pago_egreso'` **excluido** del leg cash (`NOT EXISTS
+  egreso_pagos`) para contar el costo UNA sola vez. La confusión de JL: miró una superficie de
+  **rendición** (tabs *Rendiciones*/*Atribuciones*, badge 0 porque FundPlata no tiene rendiciones
+  creadas) o esperaba el impacto recién al pagar, en vez de la pestaña **"Resumen de cuenta"**
+  (sábana live, donde SÍ figuran). Nota metodológica (R15): la versión viva de `partner_sabana`
+  es la **mig 0706** (DGG-260), no la 0686; el CTE `egresos_oblig` sobrevive intacto.
+- **Fix (aditivo, visibilidad — NO se tocó la contabilidad):** aviso en el modal de pago de
+  obligación: cuando la obligación está atribuida a un partner, aclara que *"el costo ya impacta
+  su rentabilidad (devengado) desde que se cargó la obligación — pagarlo sólo cambia el estado a
+  Pagado, no lo vuelve a contar"* y dónde verlo (Partners › <partner> › Resumen de cuenta).
+- **Prevención:** antes de "arreglar" un reporte de contabilidad, EJERCITAR e2e para distinguir
+  bug real de criterio mal entendido (consistencia contable: no parchear lo que ya es correcto).
+  El devengado es decisión de producto explícita (mig 0686); un fix contable acá habría ROTO la
+  invariante de no-doble-conteo.
+- **Fecha / módulo:** 2026-12-14 · DGG-280 (Partners / Finanzas) · `ObligacionesPage.tsx`
+  (sólo aviso UI; backend intacto).
