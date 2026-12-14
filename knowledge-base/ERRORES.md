@@ -7748,3 +7748,43 @@ obligación", commit 78c054c).
 - **Fecha / módulo:** 2026-12-11 · DGG-282 · mig `0785` + `dgg282_presupuestos_fixes` ·
   `src/modules/presupuestos/**` · `src/services/api/presupuestos.ts` ·
   `supabase/functions/presupuesto-enviar-pdf/index.ts`.
+
+## E-GG-337 (2026-12-14) — DGG-282 side-fix: `tabulador_precios` base desalineado de `precio_publico` (prefill de facturación stale)
+
+- **Origen:** detalle lateral flaggeado al cierre de DGG-282 (el wizard de presupuestos usa
+  `servicios.precio_publico`, NO el tabulador, justamente porque el seed del tabulador estaba viejo).
+  Pablo pidió saldarlo ("dejá todo inmejorable… hacé todo lo que tengas que hacer" → "dale a todo").
+  Auditado con queries reales + EJERCITAR la RPC + prueba en vivo del formulario de comprobante.
+- **Causa raíz.** La fila **base** de `public.tabulador_precios` (admin/consorcio/convenio todos NULL,
+  `origen='base'`) se siembra **una sola vez** en el alta del servicio (`crearServicio → precio_inicial`,
+  seed genesis 2026-05-20) y **nunca** vuelve a seguir las ediciones posteriores de `precio_publico`
+  (que sí tienen trigger que sincroniza `precio_base = COALESCE(precio_publico, precio_cliente)`).
+  `resolver_precio_servicio()` **prefiere** esa fila base por sobre el fallback `servicios.precio_base`,
+  de modo que el **prefill de facturación** (`ComprobanteFormDrawer`) y el **cierre de DDJJ**
+  (`WizardCierreDdjj`) sugerían precios de mayo para **7 servicios activos**:
+  Certificado 25k→35k · Consulta jurídica 45k→25k · Curso RPAC PBA 120k→80k · Curso Inicial PBA
+  220k→410k · Inscripción RPAC 150k→175k · Plataforma 650→12.000 · Renovación 90k→175k.
+- **Impacto medido = bug LATENTE, sin mischarges confirmados.** Lo único facturado por
+  `items_comprobantes` es "Declaraciones juradas anuales", que **no tiene fila base** (cae bien a
+  `precio_base`=20.000). El comprobante 00001-00000268 ya estaba a $175.000 (JL pisó el prefill viejo a
+  mano) → confirma que JL conocía el precio real. El riesgo era a futuro: aceptar el sugerido sin mirar.
+- **Fan-out (§6-a) verificado.** Lectores de la fila base: `resolver_precio_servicio` (comprobante +
+  DDJJ), `listServicios.precio_vigente`, `getServicio` (detalle), export de reportes. Todos leen la
+  MISMA fila → al corregirla, todos muestran el número correcto. Hoy **no existe ningún override**
+  por administración/consorcio/convenio (0 filas) → la reconciliación cubrió el 100% de los precios.
+- **Fix (mig `0786`, aditivo/correctivo).** `UPDATE` set-based de las 7 filas base **abiertas**
+  (`vigente_hasta IS NULL`) a `servicios.precio_base`, con breadcrumb en `precio_anterior` + `motivo`.
+  No toca overrides; no cierra ni crea filas (el valor base siempre debió ser el de la ficha, no es un
+  cambio histórico de precio real); idempotente (`precio IS DISTINCT FROM`). Decisión de Pablo:
+  `precio_publico` manda para los 7, incluidos los 2 donde el tabulador estaba más alto.
+- **Verificación.** EJERCITAR e2e: `resolver_precio_servicio(id)` por los 10 activos → todos = ficha
+  ("OK"). Prueba en vivo (prod, gerente): el prefill del comprobante da **$175.000** para Renovación
+  (antes 90.000) y **$25.000** para Consulta jurídica (antes 45.000); sin emitir. 7 filas corregidas,
+  0 overrides tocados.
+- **Recurrencia (decisión de producto, documentada).** Editar `precio_publico` en /servicios **no**
+  actualiza la fila base del tabulador (tablas separadas; la fila base la ajusta el gerente desde la
+  ficha del servicio → sección de reglas de precio). Pablo optó por **no** agregar un trigger de
+  auto-sync (evita clobbear reglas base intencionales que la UI permite crear). Si un precio vuelve a
+  driftear, se reconcilia a mano desde Servicios. Flaggeado aquí para que quede escrito, no en el aire.
+- **Fecha / módulo:** 2026-12-14 · DGG-282 (side-fix) · mig
+  `0786_dgg282_reconciliar_tabulador_base_precio_publico.sql` (sólo dato, sin código nuevo).
