@@ -9841,3 +9841,40 @@ banda (se mantiene el espíritu de ronda 2 de no dejar media carátula muerta). 
 en la esquina. Fuente única (`composePages`) → preview y PDF cambian juntos; la mitad inferior
 ("Preparado para" + tarjetas de metadatos) intacta (Pablo: "lo demás, está ok"). Prueba en vivo OK
 (SHA `fc82081`, SW busteado, 0 errores). Commit `fc82081`.
+
+
+---
+
+## DGG-244 · Landing: el pop-up del Curso de Actualización pasa a ser pop-up de LexPH (2026-12-15)
+
+El **Curso de Actualización** cierra inscripciones a fin de año (el pop del curso
+auto-expiraba el 16/12), así que la ventana emergente de la landing ahora empuja la
+**suscripción al newsletter jurídico LexPH** con su reel publicitario. Pedido de
+Pablo (verbatim): mismo estilo y recurso que el pop del curso, pero con el reel de
+LexPH; "variaciones, como poner el video del otro lado, para que la gente que
+ingresa no lo saltee presumiendo que es el mismo video"; frase de gancho contundente,
+logo de LexPH, colores de la seccion y boton para suscribirse.
+
+**Decisiones:**
+- **Reemplaza, no coexiste.** `PromoLexphPopup` sustituye a `PromoActualizacionPopup`
+  en `LandingPage`. El archivo del pop del curso queda en el repo **sin uso**
+  (auto-expiraba el 16/12; reutilizable para una proxima campania) en vez de
+  borrarlo —> cambio reversible, cero destruccion.
+- **Piel editorial OSCURA de marca LexPH** (navy->teal, logo blanco, gancho en
+  serif Cormorant, kicker GG Oswald, motivo triangular) en vez del pop claro del
+  curso -> contraste total de un vistazo (es ademas la piel real de la seccion
+  LexPH de la landing).
+- **Variedad por carga para el anti-skip:** 3 variantes `{lado del video, kicker,
+  gancho}` elegidas al azar en cada montaje (2 con video a la izquierda, 1 a la
+  derecha). El divisor hairline se ancla SIEMPRE en la costura entre paneles (fix
+  del borde que caia en el canto exterior en la variante video-derecha).
+- **CTA = suscripcion inline** reusando `<LexphSuscripcion/>` (doble opt-in, RPC
+  `lexph_suscribir`, anon, ya LIVE) + "Explorar LexPH" -> `/lexph` (web publica ON).
+- **Mecanica calcada del pop del curso** (logica probada): autoplay mudo + boton de
+  sonido, boton flotante para reabrir, Esc/backdrop/scroll-lock, play manual si el
+  navegador frena el autoplay. Reel 1080x1920 (9:16 exacto) en `public/landing/promo/`.
+
+**Verificado (dev + prod):** 3 variantes OK, mirror + divisor en costura, reel
+autoplay/loop, mobile 360px responsive, Esc cierra + boton flotante, 0 errores de
+consola; logo corregido 150x51 ratio nativo (ver E-GG-341). Deploy `cd7be60`
+(bundle `index-DlZ3IpBt.js`), live en www.gestionglobal.ar.

@@ -7970,3 +7970,31 @@ obligación", commit 78c054c).
   `presupuestoRender.ts`, `narrativas.ts`, `api/presupuestos.ts`, `index.css` (editados) ·
   `servicioIconosSvg.ts`, `sanitizeRich.ts`, `SeccionRichEditor.tsx`, `public/presupuestos/*.jpg`
   (nuevos) · dep nueva `@tiptap/extension-underline`.
+
+## E-GG-341 · Pop de LexPH: logo deformado por `align-items:stretch` del flex-col
+
+- **Síntoma:** Pablo, al ver el nuevo pop de LexPH en la landing (mientras lo
+  verificaba en vivo): "el logo de LexPH está deforme! estiralo!". El logo
+  `lexph-logo-white.png` (nativo 900×304, ratio 2.961) se renderizaba a **320×36**
+  (ratio 8.889) → estirado a lo ancho, aplastado en alto.
+- **Causa raíz:** el `<img>` del logo vivía en el panel de mensaje, un contenedor
+  `flex flex-col`. En flex-**column** el **eje transversal es el ANCHO**, y
+  `align-items:stretch` (default de flexbox) estira a los hijos cuyo tamaño
+  transversal es `auto` hasta el ancho del contenedor. La clase era `h-9 w-auto`:
+  al ser `w-auto`, el navegador estiró el ancho del `<img>` a los 320px del panel
+  manteniendo la altura fija en 36px → deformación. (El MISMO logo NO se deforma
+  en la sección LexPH de la landing ni en el masthead porque usan **ancho
+  explícito** `w-[200px]`, o viven en un flex-**row** donde el eje transversal es
+  la altura —fija— y el stretch no toca el ancho.)
+- **Fix:** `className="h-auto w-[150px] max-w-[62%] self-start"` — ancho EXPLÍCITO
+  (el tamaño transversal deja de ser `auto` → `stretch` no aplica) + `self-start`
+  (`align-self:flex-start`, redundante pero a prueba de herencia) + `max-w-[62%]`
+  como tope en paneles angostos. Verificado en vivo (dev y prod): render **150×51,
+  ratio 2.961 = nativo**.
+- **Prevención:** un `<img>` con `w-auto` dentro de un `flex flex-col` se estira al
+  ancho del contenedor por `align-items:stretch`. Para logos/imágenes en columnas
+  flex: dar **ancho explícito** o `self-start`/`self-center`; nunca confiar en
+  `w-auto` solo. Olfato: si una imagen "se ve estirada" y está en un `flex-col`,
+  es esto. (El build limpio NO lo caza — es ratio en runtime; lo cazó Pablo mirando
+  el render, de ahí el valor de la prueba en vivo.)
+- **Fecha / módulo:** 2026-12-15 · DGG-244 (LexPH · landing) · `PromoLexphPopup.tsx`.
