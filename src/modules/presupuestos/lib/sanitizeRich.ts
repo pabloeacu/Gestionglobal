@@ -64,8 +64,12 @@ function escapeHtml(s: string): string {
  */
 export function plainToSectionHtml(text: string | null | undefined): string {
   const raw = String(text ?? '');
-  // Si ya parece HTML (tiene tags de bloque/inline), no tocar.
-  if (/<(p|ul|ol|li|strong|em|u|span|br|b|i)\b/i.test(raw)) return raw;
+  // Si ya es HTML, no tocar. El editor (TipTap) y los defaults SIEMPRE emiten
+  // un tag de bloque al inicio (`<p>` / `<ul>` / …). Anclar la detección al
+  // inicio evita el falso positivo de un texto plano que contenga un `<letra`
+  // suelto (ej. "a<b") — que, tratado como HTML, se mutilaría al sanitizar
+  // (E-GG-340g · auditoría §6 ronda 2). Un texto plano nunca arranca con `<p>`.
+  if (/^\s*<(p|ul|ol|h[1-6]|div|blockquote|figure|pre)[\s/>]/i.test(raw)) return raw;
   const lines = raw.split(/\r?\n/);
   const out: string[] = [];
   let para: string[] = [];
