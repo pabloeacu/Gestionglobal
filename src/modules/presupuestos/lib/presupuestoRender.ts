@@ -371,10 +371,11 @@ function coverHtml(doc: PresupuestoDocData, logoWhite: string | null, pageTotal:
   const mensaje = vis.mensaje && doc.snapshot.mensaje
     ? `<div style="margin-top:18px;font-size:13.5px;line-height:1.65;color:${INK};white-space:pre-line;max-width:600px;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${nl2br(doc.snapshot.mensaje)}</div>`
     : '';
-  // Logo apilado GRANDE y centrado (pedido de Pablo · ronda 2). Fallback texto.
+  // Logo apilado GRANDE, pineado arriba-izquierda (pedido de Pablo · ronda 3).
+  // Mismo tamaño que la ronda 2 (150px), pero flush-left. Fallback texto.
   const logo = logoWhite
-    ? `<img src="${logoWhite}" style="height:150px;width:auto;object-fit:contain;display:block;margin:0 auto" />`
-    : `<div style="font-size:46px;font-weight:800;letter-spacing:1px;color:#fff;text-align:center">Gestión Global</div>`;
+    ? `<img src="${logoWhite}" style="height:150px;width:auto;object-fit:contain;display:block" />`
+    : `<div style="font-size:46px;font-weight:800;letter-spacing:1px;color:#fff;text-align:left">Gestión Global</div>`;
 
   // Tarjetas de metadatos (llenan la mitad inferior con info, no aire).
   const validez = vis.validez && doc.snapshot.validez_dias && doc.snapshot.validez_dias > 0 ? doc.snapshot.validez_dias : null;
@@ -397,15 +398,15 @@ function coverHtml(doc: PresupuestoDocData, logoWhite: string | null, pageTotal:
 
   return `
   <div id="page" style="width:${PW}px;height:${PH}px;background:#fff;position:relative;overflow:hidden;font-family:${FONT};color:${INK}">
-    <!-- mitad superior navy: hero centrado (logo apilado + título) -->
+    <!-- mitad superior navy: logo arriba-izquierda, título anclado abajo-izquierda -->
     <div style="position:absolute;top:0;left:0;width:${PW}px;height:${topH}px;overflow:hidden;background:linear-gradient(135deg,${NAVY} 0%,#0e2a44 55%,${TEAL} 155%);
-         display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 ${PADX}px;box-sizing:border-box">
+         display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;text-align:left;padding:${PADX}px ${PADX}px;box-sizing:border-box">
       ${triangles(360, '#ffffff', [0.08, 0.06, 0.045, 0.07, 0.03], 'top:-54px;right:-60px')}
       ${triangles(220, CYAN, [0.16, 0.11, 0.07, 0.12, 0.05], `bottom:24px;left:-36px`)}
+      <div style="position:relative">${logo}</div>
       <div style="position:relative">
-        ${logo}
-        <div style="margin-top:20px;font-size:12px;font-weight:600;letter-spacing:2.4px;text-transform:uppercase;color:#9cc7e4">Servicios para administradores de consorcios</div>
-        <div style="margin:24px auto 0;width:64px;height:3px;background:${CYAN}"></div>
+        <div style="font-size:12px;font-weight:600;letter-spacing:2.4px;text-transform:uppercase;color:#9cc7e4">Servicios para administradores de consorcios</div>
+        <div style="margin:24px 0 0;width:64px;height:3px;background:${CYAN}"></div>
         <div style="margin-top:22px;font-size:13px;font-weight:700;letter-spacing:5px;text-transform:uppercase;color:${CYAN}">Propuesta comercial</div>
         <div style="margin-top:8px;font-size:58px;font-weight:800;letter-spacing:3px;text-transform:uppercase;color:#fff;line-height:1">Presupuesto</div>
       </div>
