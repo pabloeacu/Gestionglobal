@@ -9803,3 +9803,27 @@ un presupuesto EMITIDO pre-feature hornea las secciones default en su snapshot c
 (inocuo, 0 presupuestos existentes; además nulea el PDF para regenerar). §6: 3 agentes REVISAR → 0
 críticos; menores fixeados in-chunk (E-GG-340: double-scroll, maxLength notas/forma_pago, aviso↔
 display de sección vacía, switch destinatario, clamp de portada, dead-code).
+
+**Addendum 2026-12-15 — ronda 2 (8 pedidos más, Pablo lo revisó de nuevo).** Sigue 100% FRONTEND +
+assets, cero migración (el `snapshot jsonb` absorbe las claves nuevas vía merge `||`, probado e2e).
+Los 8: (1) **logo apilado grande** (isologo arriba + letras abajo, `logo-white.png`) centrado en un
+hero que llena la mitad navy — mata la "media carátula vacía" de ronda 1; (2) **íconos lucide EN EL
+PDF**: el motor rasteriza HTML (no monta React) → se replicó el set como **SVG inline**
+(`servicioIconosSvg.ts`, path-data textual de lucide v1.47); (3) **banners de sección** con **imagen
+default precargada** (de la landing → `public/presupuestos/*.jpg`) + scrim + título, reemplazable;
+(4) **ojito por campo de condiciones** (mensaje/validez/forma_pago/notas) — persistido en
+`snapshot.vis`, el render reacomoda; (5) hints "si no se completa, no aparece"; (6) **Sección Libre**
+(título+imagen+texto); (7) **rich-text mínimo** (TipTap: negrita/itálica/subrayado/viñetas/3 colores
+de marca) → render convierte HTML a markup raster-safe; (8) **nuevo paso "Secciones"** (stepper de 5).
+**Decisiones:** (a) **imagen de sección: default = path público** (`/presupuestos/*.jpg`, liviano) y
+**reemplazo = data URL inline** en el snapshot (inmutable, sin bucket/CORS/URLs firmadas); el render
+resuelve ambos a data URL (evita taint del canvas en `toPng`); (b) **ojito sólo para
+mensaje/validez/forma_pago/notas**, NUNCA descuento/total (ocultar un número rompería la consistencia
+contable R19); (c) **rich-text con TipTap ya presente en el repo** + un extension nuevo
+(`@tiptap/extension-underline`, sibling oficial — StarterKit no trae underline); saneo propio
+`sanitizeRich.ts` **SÓLO por config, sin hooks globales** de DOMPurify (no romper el hook `<a>` de
+`SafeHtml.tsx`), `style` restringido a `color`; (d) **`SeccionRichEditor` sin sync `value`→editor a
+propósito** — re-monta por paso, evita caret-jump; (e) `vis` default = todo visible = comportamiento
+viejo (retro-compat). §6 (3 agentes + e2e + vivo): **0 críticos**; único fix de código E-GG-340g
+(anclar la heurística HTML de `plainToSectionHtml`); el resto GAP/DUDA inalcanzables (0 presupuestos
+en prod + el editor sólo emite HTML) → documentados en ERRORES.md. Commits `06b01ec` + `746eaeb`.

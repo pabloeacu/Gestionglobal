@@ -7901,3 +7901,72 @@ obligación", commit 78c054c).
   por clases responsive (todo 2-col stackea con `sm:`/`lg:`).
 - **Fecha / módulo:** 2026-12-14 · DGG-282 (Presupuestos) · `PresupuestoWizardPage.tsx`,
   `presupuestoRender.ts`, `servicioIconos.ts`, `narrativas.ts` (nuevos), `api/presupuestos.ts`.
+
+## E-GG-340g · Wizard de Presupuestos — ronda 2 (8 retoques de Pablo) + auditoría §6
+
+- **Contexto:** segunda pasada de Pablo sobre el Wizard tras la ronda 1. 8 pedidos, todos
+  frontend + assets (sin migración): (1) **logo apilado grande** centrado en la portada
+  (isologo arriba + "GESTIÓN GLOBAL" abajo, `logo-white.png` 150px) en un hero centrado que
+  llena la mitad navy — se eliminó la "media carátula vacía"; (2) **íconos lucide en el PDF**:
+  el motor rasteriza HTML (no monta React), así que el ícono por servicio ahora va como **SVG
+  inline** (`servicioIconosSvg.ts`, path-data textual de lucide v1.47, verificado byte-a-byte)
+  en un chip de marca dentro de cada ficha — antes sólo salía en el wizard; (3) **banners de
+  sección** (Quiénes somos / Beneficios) con **imagen predeterminada precargada** (de la landing,
+  optimizadas a `public/presupuestos/*.jpg`) + scrim navy + título blanco, **reemplazable** o
+  quitable (upload → data URL inline en el snapshot, inmutable); (4) **ojito por campo de
+  condiciones** (mensaje/validez/forma_pago/notas): se pueden ocultar aunque tengan valor; el
+  render se reacomoda solo (persistido en `snapshot.vis`); (5) todos los campos aclaran "si no se
+  completa, no aparece en el PDF"; (6) **Sección Libre** (título + imagen + texto propios); (7)
+  **formato rich-text mínimo** en los editores de sección (TipTap: negrita, itálica, subrayado,
+  viñetas y 3 colores institucionales) — el render convierte el HTML a markup raster-safe
+  (viñetas con `<span>` diamante, no pseudo-elemento); (8) **nuevo paso "Secciones"** antes de
+  Revisión (stepper de 5): Condiciones queda acotado a lo comercial.
+- **Síntoma / hallazgos:** la doble auditoría §6 (3 agentes REVISAR en paralelo — motor de render /
+  cableado del wizard / saneo+fan-out — + EJERCITAR e2e en BD + prueba en vivo) **no encontró
+  ningún BUG duro**. Hallazgos GAP/DUDA, todos inalcanzables hoy (**0 presupuestos en prod**) y
+  estructuralmente (el editor TipTap SIEMPRE emite HTML; no hay vía de ingesta de texto plano):
+  - **(g · FIXED) Heurística "ya es HTML" de `plainToSectionHtml` con falso positivo.** La regex
+    `/<(p|ul|ol|li|strong|em|u|span|br|b|i)\b/i` matcheaba un `<letra` suelto en texto plano
+    (ej. "a<b"): el fragmento volvía crudo y DOMPurify lo mutilaba al tratarlo como tag
+    (distorsión de contenido, **no XSS** — el render ya sanea). **Fix:** anclar al inicio
+    `/^\s*<(p|ul|ol|h[1-6]|div|blockquote|figure|pre)[\s/>]/i` (el editor y los defaults siempre
+    arrancan con un tag de bloque; un texto plano nunca empieza con `<p>`). Happy-path intacto →
+    sin cambio observable; cierra el borde para cualquier futura ingesta de texto plano.
+  - **(documentados — intencionales/inalcanzables, NO se tocó código):** (i) *packer sin guarda
+    para un bloque > `PACK_AVAIL`* (945px): preexiste de ronda 1 (fichas); una sección ≤1600 chars
+    + banner 120px da ~650px < 945 → inalcanzable con datos reales; (ii) *`<ol>` renderizado como
+    `<ul>`* y *listas anidadas*: inalcanzables — el editor tiene `orderedList:false` y la toolbar
+    no anida; (iii) *backfill-on-edit* de secciones default al re-guardar un presupuesto viejo sin
+    `secciones`: 0 filas en prod + el gerente revisa antes de guardar (`vis` default = todo visible
+    = comportamiento viejo, inocuo); (iv) *peso de data URLs* en el snapshot al reemplazar banners:
+    acotado (los defaults son paths livianos), no es correctness; (v) *`SeccionRichEditor` sin
+    `useEffect` de sync `value`→editor*: **decisión deliberada** — el componente **re-monta por
+    paso** (`{step===3 && …}`), re-sembrando desde el estado, y `texto` nunca se muta out-of-band
+    mientras está montado; agregar el sync arriesgaba caret-jump en el editor ya verificado en vivo,
+    a cambio de robustez sólo para un refactor inexistente. Ambos auditores lo confirmaron seguro de
+    omitir. Si algún día se agrega "restaurar texto por defecto" o un set programático de `texto`,
+    recién ahí hace falta el effect guardado.
+- **EJERCITAR e2e (BD):** `private.presupuesto_recalc_snapshot(snap, 'none', 0)` con un snapshot
+  que incluye `vis` (mensaje=T/validez=F/forma_pago=T/notas=F) + `secciones` con `libre` e
+  `imagen` (path y data URL) → el merge `||` del server **preserva** `vis`, `libre`, ambas
+  imágenes y recalcula el total bien. Como `presupuesto_crear`/`_actualizar` insertan ese output
+  verbatim, la persistencia de las claves nuevas queda probada (sin consumir la secuencia — recalc
+  es IMMUTABLE). (`vis` era clave jsonb NUEVA; era el hallazgo de mayor riesgo del fan-out.)
+- **Prueba en vivo (Vercel, gerente, Chrome de Pablo):** wizard e2e, los 8 retoques verificados en
+  el preview WYSIWYG (= `composePages` del PDF): portada con logo apilado centrado + hero lleno;
+  chips de ícono lucide en ambas fichas (scale en Consulta jurídica, etc.); banners con imagen
+  default (Quiénes somos = equipo, Beneficios = plataforma); ojito de validez OFF → **sin** tarjeta
+  de validez en portada **ni** línea en totales, con reflow; Sección Libre con "**Bonificación**"
+  en **negrita + cian** renderizando en el PDF; stepper de 5. **0 errores de consola.** Sin
+  consumir secuencia (sólo preview, no se guardó).
+- **Mobile 360px:** NO se pudo capturar render real — el Chrome de Pablo está clavado a 1440px
+  (`innerWidth==outerWidth==1440`, DPR 2; `resize_window` reporta OK pero no achica; in-app browser
+  sin auth). Compensado por auditoría de estructura responsive: `lg:grid-cols-2` (stackea <1024),
+  7 contenedores `flex-wrap`, **0 elementos `nowrap` > 360px** (sin overflow horizontal), y reuso
+  de los patrones responsive ya verificados en mobile en ronda 1.
+- **Verificación:** build limpio (tsc+vite) en ambos commits; auditoría §6 OK (sin críticos);
+  e2e BD OK; prueba en vivo OK. Commits `06b01ec` (8 retoques) + `746eaeb` (fix g).
+- **Fecha / módulo:** 2026-12-15 · DGG-282 (Presupuestos) · `PresupuestoWizardPage.tsx`,
+  `presupuestoRender.ts`, `narrativas.ts`, `api/presupuestos.ts`, `index.css` (editados) ·
+  `servicioIconosSvg.ts`, `sanitizeRich.ts`, `SeccionRichEditor.tsx`, `public/presupuestos/*.jpg`
+  (nuevos) · dep nueva `@tiptap/extension-underline`.
