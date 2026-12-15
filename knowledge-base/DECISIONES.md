@@ -9827,3 +9827,17 @@ propósito** — re-monta por paso, evita caret-jump; (e) `vis` default = todo v
 viejo (retro-compat). §6 (3 agentes + e2e + vivo): **0 críticos**; único fix de código E-GG-340g
 (anclar la heurística HTML de `plainToSectionHtml`); el resto GAP/DUDA inalcanzables (0 presupuestos
 en prod + el editor sólo emite HTML) → documentados en ERRORES.md. Commits `06b01ec` + `746eaeb`.
+
+**Addendum 2026-12-15 — ronda 3 (portada left-aligned).** Pablo, mirando la portada de ronda 2,
+pidió un único retoque estético **sólo de la portada**: el **logo apilado** (mismo tamaño 150px) al
+**margen superior izquierdo** en vez de centrado, y **todo lo demás alineado a la izquierda**. Cambio
+quirúrgico en `coverHtml` (`presupuestoRender.ts`): la banda navy superior pasa de
+`align-items:center;justify-content:center;text-align:center` a
+`align-items:flex-start;justify-content:space-between;text-align:left` con padding simétrico `PADX`,
+y el logo pierde `margin:0 auto`. Resultado: logo pineado arriba-izquierda + bloque de título
+("Servicios…"/filete/"Propuesta comercial"/"PRESUPUESTO") anclado abajo-izquierda, **sin vacío** en la
+banda (se mantiene el espíritu de ronda 2 de no dejar media carátula muerta). **Decisión de layout:**
+`space-between` en lugar de apilar todo arriba — evita el hueco inferior que generaría agrupar logo+título
+en la esquina. Fuente única (`composePages`) → preview y PDF cambian juntos; la mitad inferior
+("Preparado para" + tarjetas de metadatos) intacta (Pablo: "lo demás, está ok"). Prueba en vivo OK
+(SHA `fc82081`, SW busteado, 0 errores). Commit `fc82081`.
