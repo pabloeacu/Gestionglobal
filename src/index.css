@@ -101,4 +101,44 @@
   .card-premium {
     @apply rounded-xl border border-slate-200 bg-white shadow-sm;
   }
+  /* Editor de secciones del Presupuesto (TipTap · DGG-282). Preflight de Tailwind
+     resetea listas/formato; acá los devolvemos sólo dentro del editor para que el
+     cuadro sea WYSIWYG (lo que ves ≈ lo que sale en el PDF). */
+  .gg-seccion-prose p {
+    margin: 0 0 0.5rem;
+  }
+  .gg-seccion-prose p:last-child {
+    margin-bottom: 0;
+  }
+  .gg-seccion-prose ul {
+    list-style: none;
+    margin: 0.25rem 0 0.5rem;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .gg-seccion-prose li {
+    position: relative;
+    padding-left: 1.1rem;
+  }
+  .gg-seccion-prose li::before {
+    content: '';
+    position: absolute;
+    left: 0.15rem;
+    top: 0.5rem;
+    width: 6px;
+    height: 6px;
+    background: #159aa6;
+    transform: rotate(45deg);
+  }
+  .gg-seccion-prose li > p {
+    margin: 0;
+  }
+  .gg-seccion-prose strong {
+    font-weight: 700;
+  }
+  .gg-seccion-prose u {
+    text-decoration: underline;
+  }
 }

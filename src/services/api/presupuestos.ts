@@ -42,18 +42,37 @@ export interface PresupuestoLinea {
 /** Posición de una sección narrativa en el documento. */
 export type SeccionPosicion = 'inicio' | 'final';
 
-/** Una sección de presentación editable (Quiénes somos / Beneficios). */
+/** Una sección de presentación editable (Quiénes somos / Beneficios / Libre). */
 export interface PresupuestoSeccion {
   visible: boolean; // "ojito": si va o no en el render
   posicion: SeccionPosicion; // al principio o al final del documento
   titulo: string; // editable (default = nombre institucional)
-  texto: string; // cuerpo editable; líneas que arrancan con "- " / "• " → bullets
+  texto: string; // cuerpo editable HTML (negrita/itálica/subrayado/color/viñetas)
+  // Banner premium de la sección. Default = asset de marca (/presupuestos/*.jpg);
+  // reemplazable en el wizard (se guarda como data URL inline, inmutable en el
+  // snapshot). null = sin banner. Opcional por retro-compat.
+  imagen?: string | null;
 }
 
 /** Secciones institucionales del presupuesto (congeladas en el snapshot). */
 export interface PresupuestoSecciones {
   quienes_somos: PresupuestoSeccion;
   beneficios: PresupuestoSeccion;
+  // Sección libre: el gerente pone título + imagen + texto como quiera. Off por
+  // defecto. Opcional por retro-compat con presupuestos previos a la ronda 2.
+  libre?: PresupuestoSeccion;
+}
+
+/**
+ * Visibilidad por campo de las condiciones (ojito · DGG-282 ronda 2). Si un campo
+ * está en false, NO aparece en el PDF aunque tenga valor; el render reacomoda.
+ * Opcional + default true (presupuestos previos muestran todo lo que tenga valor).
+ */
+export interface PresupuestoVisibilidad {
+  mensaje: boolean; // mensaje de portada
+  validez: boolean; // validez en días
+  forma_pago: boolean; // forma de pago
+  notas: boolean; // notas adicionales
 }
 
 /** El snapshot completo del presupuesto (lo que se renderiza y se congela). */
@@ -69,11 +88,14 @@ export interface PresupuestoSnapshot {
   notas: string | null;
   mensaje: string | null; // intro de portada
   moneda: 'ARS';
-  // DGG-282 · Secciones de presentación (Quiénes somos / Beneficios). Opcional
-  // por retro-compat con presupuestos emitidos antes de esta feature; el server
-  // las preserva por merge `||` (no reconstruye el snapshot). El render y el
-  // wizard caen a los defaults institucionales cuando falta.
+  // DGG-282 · Secciones de presentación (Quiénes somos / Beneficios / Libre).
+  // Opcional por retro-compat con presupuestos emitidos antes de esta feature; el
+  // server las preserva por merge `||` (no reconstruye el snapshot). El render y
+  // el wizard caen a los defaults institucionales cuando falta.
   secciones?: PresupuestoSecciones;
+  // DGG-282 ronda 2 · ojito por campo de condiciones. Opcional + default todo
+  // visible (el server lo preserva por merge `||`).
+  vis?: PresupuestoVisibilidad;
 }
 
 /** Fila completa de la tabla presupuestos. */

@@ -20,11 +20,16 @@ import { toPng } from 'html-to-image';
 import type {
   Presupuesto, PresupuestoLinea, PresupuestoSnapshot, PresupuestoSeccion,
 } from '@/services/api/presupuestos';
+import { sanitizeSeccionHtml, seccionPlainText } from './sanitizeRich';
+import { normalizarVisibilidad } from './narrativas';
+import { iconSvgForLinea } from './servicioIconosSvg';
 
 export const PW = 794; // A4 @ 96dpi
 export const PH = 1123;
 
-const LOGO_WHITE = '/logo-h-white.png';
+// Logo apilado (isologo arriba + letras abajo) en blanco, para la portada navy
+// (pedido de Pablo · ronda 2). Era el horizontal chico; ahora el vertical grande.
+const LOGO_WHITE = '/logo-white.png';
 
 // Paleta de marca (hex, no var CSS — el raster necesita valores concretos).
 const NAVY = '#0b1f33';
@@ -77,73 +82,87 @@ function nl2br(s: string): string {
   return escapeHtml(s).replace(/\r?\n/g, '<br/>');
 }
 
-// Renderiza un cuerpo de texto a prosa premium: párrafos + listas de bullets.
-// Las líneas que arrancan con "- ", "• " o "* " se agrupan como bullets (con el
-// marcador diamante de marca); el resto son párrafos. Línea en blanco = corte.
-function proseHtml(texto: string): string {
-  const lines = String(texto ?? '').split(/\r?\n/);
-  const out: string[] = [];
-  let bullets: string[] = [];
-  let para: string[] = [];
-  const flushPara = () => {
-    if (para.length) {
-      out.push(
-        `<div style="font-size:12.5px;line-height:1.62;color:${INK};margin:0 0 9px">${escapeHtml(para.join(' '))}</div>`,
-      );
-      para = [];
-    }
-  };
-  const flushBullets = () => {
-    if (bullets.length) {
-      out.push(
-        `<div style="display:flex;flex-direction:column;gap:8px;margin:2px 0 10px">${bullets
-          .map(
-            (b) =>
-              `<div style="display:flex;gap:10px;align-items:flex-start">
-                 <span style="flex:0 0 auto;width:7px;height:7px;margin-top:5px;background:${TEAL};transform:rotate(45deg)"></span>
-                 <span style="font-size:12.5px;line-height:1.5;color:${INK}">${escapeHtml(b)}</span>
-               </div>`,
-          )
-          .join('')}</div>`,
-      );
-      bullets = [];
-    }
-  };
-  for (const raw of lines) {
-    const t = raw.trim();
-    if (t === '') {
-      flushPara();
-      flushBullets();
-      continue;
-    }
-    const m = t.match(/^[-•*]\s+(.*)$/);
-    if (m) {
-      flushPara();
-      bullets.push(m[1]!);
-    } else {
-      flushBullets();
-      para.push(t);
-    }
-  }
-  flushPara();
-  flushBullets();
-  return out.join('');
+// Renderiza el cuerpo HTML enriquecido de una sección (negrita/itálica/subrayado/
+// color + viñetas, del editor TipTap) a markup raster-safe: sanea, estiliza los
+// párrafos, y convierte cada <li> en una fila con el diamante de marca (span real,
+// NO pseudo-elemento ::before → confiable en el raster de html-to-image). Preserva
+// el formato inline de cada ítem (strong/em/u/span[color]).
+function richSectionBody(html: string): string {
+  const safe = sanitizeSeccionHtml(html);
+  if (typeof document === 'undefined') return safe;
+  const root = document.createElement('div');
+  root.innerHTML = safe;
+
+  // Listas → columna flex con diamante por ítem.
+  root.querySelectorAll('ul, ol').forEach((list) => {
+    const wrap = document.createElement('div');
+    wrap.setAttribute('style', 'display:flex;flex-direction:column;gap:8px;margin:2px 0 10px');
+    list.querySelectorAll(':scope > li').forEach((li) => {
+      // Desenvolver <p> interno (TipTap envuelve el contenido del li en <p>).
+      li.querySelectorAll('p').forEach((p) => p.replaceWith(...Array.from(p.childNodes)));
+      const row = document.createElement('div');
+      row.setAttribute('style', 'display:flex;gap:10px;align-items:flex-start');
+      const dot = document.createElement('span');
+      dot.setAttribute('style', `flex:0 0 auto;width:7px;height:7px;margin-top:5px;background:${TEAL};transform:rotate(45deg)`);
+      const content = document.createElement('span');
+      content.setAttribute('style', `font-size:12.5px;line-height:1.5;color:${INK}`);
+      content.innerHTML = li.innerHTML;
+      row.appendChild(dot);
+      row.appendChild(content);
+      wrap.appendChild(row);
+    });
+    list.replaceWith(wrap);
+  });
+
+  // Párrafos (los que quedan tras mover las listas) → estilo prosa premium.
+  root.querySelectorAll('p').forEach((p) => {
+    if (!p.textContent?.trim() && !p.querySelector('br')) { p.remove(); return; }
+    p.setAttribute('style', `font-size:12.5px;line-height:1.62;color:${INK};margin:0 0 9px`);
+  });
+
+  return root.innerHTML;
 }
 
-// Bloque de una sección de presentación (Quiénes somos / Beneficios). Se mide y
-// empaqueta como una ficha más (corte determinístico, nunca a media sección).
-function seccionHtml(s: PresupuestoSeccion, index: number): string {
-  const cuerpo = proseHtml(s.texto);
+// Bloque de una sección de presentación (Quiénes somos / Beneficios / Libre). Se
+// mide y empaqueta como una ficha más (corte determinístico, nunca a media
+// sección). `imgDataUrl` = banner premium ya resuelto a data URL (o null).
+function seccionHtml(s: PresupuestoSeccion, index: number, imgDataUrl: string | null): string {
+  const cuerpo = richSectionBody(s.texto);
+  const titulo = escapeHtml(s.titulo);
+
+  if (imgDataUrl) {
+    // Banner premium: foto a sangre + scrim navy + título blanco encima.
+    return `
+    <div data-seccion="${index}" style="position:relative;background:#fff;border:1px solid ${BORDER};overflow:hidden;
+         clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);box-sizing:border-box">
+      <div style="position:relative;height:120px">
+        <img src="${imgDataUrl}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block" />
+        <div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(11,31,51,.82) 0%,rgba(11,31,51,.45) 52%,rgba(11,31,51,.12) 100%)"></div>
+        <div style="position:absolute;left:24px;right:24px;bottom:16px">
+          ${titulo ? `<div style="font-size:20px;font-weight:800;letter-spacing:.3px;color:#fff;line-height:1.15;text-shadow:0 1px 6px rgba(0,0,0,.35)">${titulo}</div>
+          <div style="margin-top:7px;width:48px;height:3px;background:${CYAN}"></div>` : ''}
+        </div>
+      </div>
+      <div style="position:relative;padding:16px 24px 20px">${cuerpo}</div>
+    </div>`;
+  }
+
+  // Sin banner: cabecera clásica (franja teal + título navy).
   return `
   <div data-seccion="${index}" style="position:relative;background:#fff;border:1px solid ${BORDER};border-top:3px solid ${TEAL};
        clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);padding:20px 24px 22px;box-sizing:border-box">
     ${triangles(96, CYAN, [0.08, 0.06, 0.04, 0.06, 0.03], 'top:-10px;right:-6px')}
     <div style="position:relative">
-      <div style="font-size:19px;font-weight:800;letter-spacing:.3px;color:${NAVY};line-height:1.2">${escapeHtml(s.titulo)}</div>
-      <div style="margin-top:6px;width:48px;height:3px;background:${CYAN}"></div>
-      <div style="margin-top:14px">${cuerpo}</div>
+      ${titulo ? `<div style="font-size:19px;font-weight:800;letter-spacing:.3px;color:${NAVY};line-height:1.2">${titulo}</div>
+      <div style="margin-top:6px;width:48px;height:3px;background:${CYAN}"></div>` : ''}
+      <div style="margin-top:${titulo ? '14px' : '0'}">${cuerpo}</div>
     </div>
   </div>`;
+}
+
+// Una sección aparece si tiene cuerpo real O un banner (el título solo no basta).
+function seccionTieneContenido(s: PresupuestoSeccion): boolean {
+  return seccionPlainText(s.texto).length > 0 || !!s.imagen;
 }
 
 // Cluster triangular de marca (TrianglesAccent · viewBox 0 0 200 200).
@@ -234,14 +253,21 @@ function fichaHtml(l: PresupuestoLinea, index: number): string {
        </div>`
     : '';
 
+  // Ícono lucide del servicio en un chip de marca (idéntico al del wizard).
+  const iconChip = `<span style="flex:0 0 auto;width:38px;height:38px;background:rgba(0,158,202,.10);display:inline-flex;align-items:center;justify-content:center;color:${CYAN};
+       clip-path:polygon(0 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%)">${iconSvgForLinea(l, { size: 20, color: CYAN })}</span>`;
+
   return `
   <div data-ficha="${index}" style="position:relative;background:#fff;border:1px solid ${BORDER};border-left:3px solid ${CYAN};
        clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);padding:20px 22px 20px 24px;box-sizing:border-box">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px">
-      <div style="flex:1 1 auto;min-width:0">
-        <div style="font-size:10px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${SLATE}">${escapeHtml(kicker)}</div>
-        <div style="margin-top:4px;font-size:18px;font-weight:700;letter-spacing:.2px;color:${NAVY};line-height:1.2">${escapeHtml(l.nombre)}</div>
-        ${l.resumen ? `<div style="margin-top:7px;font-size:12.5px;line-height:1.55;color:${INK}">${escapeHtml(l.resumen)}</div>` : ''}
+      <div style="display:flex;gap:13px;flex:1 1 auto;min-width:0">
+        ${iconChip}
+        <div style="flex:1 1 auto;min-width:0">
+          <div style="font-size:10px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${SLATE}">${escapeHtml(kicker)}</div>
+          <div style="margin-top:4px;font-size:18px;font-weight:700;letter-spacing:.2px;color:${NAVY};line-height:1.2">${escapeHtml(l.nombre)}</div>
+          ${l.resumen ? `<div style="margin-top:7px;font-size:12.5px;line-height:1.55;color:${INK}">${escapeHtml(l.resumen)}</div>` : ''}
+        </div>
       </div>
       <div style="flex:0 0 auto;text-align:right">
         ${priceDetail}
@@ -271,8 +297,10 @@ function totalsHtml(snap: PresupuestoSnapshot, doc: PresupuestoDocData): string 
     );
   }
 
+  // Ojito por campo (ronda 2): un campo oculto NO aparece aunque tenga valor.
+  const vis = normalizarVisibilidad(snap.vis);
   const validez =
-    snap.validez_dias && snap.validez_dias > 0
+    vis.validez && snap.validez_dias && snap.validez_dias > 0
       ? (() => {
           const hasta = new Date(doc.fecha);
           hasta.setDate(hasta.getDate() + snap.validez_dias);
@@ -282,8 +310,8 @@ function totalsHtml(snap: PresupuestoSnapshot, doc: PresupuestoDocData): string 
 
   const condiciones = [
     validez ? { k: 'Validez', v: validez } : null,
-    snap.forma_pago ? { k: 'Forma de pago', v: snap.forma_pago } : null,
-    snap.notas ? { k: 'Notas', v: snap.notas } : null,
+    vis.forma_pago && snap.forma_pago ? { k: 'Forma de pago', v: snap.forma_pago } : null,
+    vis.notas && snap.notas ? { k: 'Notas', v: snap.notas } : null,
   ].filter(Boolean) as Array<{ k: string; v: string }>;
 
   const condHtml = condiciones.length
@@ -326,6 +354,7 @@ function totalsHtml(snap: PresupuestoSnapshot, doc: PresupuestoDocData): string 
 // --------------------------------------------------------------------------
 function coverHtml(doc: PresupuestoDocData, logoWhite: string | null, pageTotal: number): string {
   const topH = Math.round(PH * 0.5); // 50/50 → ni carátula vacía ni banda sobrante
+  const vis = normalizarVisibilidad(doc.snapshot.vis);
   const serviciosN = doc.snapshot.lineas.length;
   const destBloque = doc.dest_bloque ? `<div style="font-size:13.5px;color:${SLATE};margin-top:4px">${escapeHtml(doc.dest_bloque)}</div>` : '';
   const destMeta = [
@@ -337,18 +366,18 @@ function coverHtml(doc: PresupuestoDocData, logoWhite: string | null, pageTotal:
         .map((m) => `<span>${m}</span>`)
         .join('')}</div>`
     : '';
-  // Clamp a 6 líneas (C-H3): evita que un mensaje largo (hasta 600 chars) se
-  // derrame sobre las tarjetas de metadatos ancladas abajo.
-  const mensaje = doc.snapshot.mensaje
-    ? `<div style="margin-top:16px;font-size:13.5px;line-height:1.65;color:${INK};white-space:pre-line;max-width:600px;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${nl2br(doc.snapshot.mensaje)}</div>`
+  // Mensaje de portada: sólo si está visible (ojito) y tiene texto. Clamp a 6
+  // líneas (C-H3): evita derrame sobre las tarjetas de metadatos.
+  const mensaje = vis.mensaje && doc.snapshot.mensaje
+    ? `<div style="margin-top:18px;font-size:13.5px;line-height:1.65;color:${INK};white-space:pre-line;max-width:600px;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${nl2br(doc.snapshot.mensaje)}</div>`
     : '';
-  // Logo MÁS grande (item 8): 78px de alto, con tagline de marca debajo.
+  // Logo apilado GRANDE y centrado (pedido de Pablo · ronda 2). Fallback texto.
   const logo = logoWhite
-    ? `<img src="${logoWhite}" style="height:78px;max-width:380px;object-fit:contain;object-position:left;display:block" />`
-    : `<div style="font-size:40px;font-weight:800;letter-spacing:1px;color:#fff">Gestión Global</div>`;
+    ? `<img src="${logoWhite}" style="height:150px;width:auto;object-fit:contain;display:block;margin:0 auto" />`
+    : `<div style="font-size:46px;font-weight:800;letter-spacing:1px;color:#fff;text-align:center">Gestión Global</div>`;
 
   // Tarjetas de metadatos (llenan la mitad inferior con info, no aire).
-  const validez = doc.snapshot.validez_dias && doc.snapshot.validez_dias > 0 ? doc.snapshot.validez_dias : null;
+  const validez = vis.validez && doc.snapshot.validez_dias && doc.snapshot.validez_dias > 0 ? doc.snapshot.validez_dias : null;
   const cards = [
     { k: 'Número', v: escapeHtml(doc.numero) },
     { k: 'Fecha', v: fechaLargaEs(doc.fecha) },
@@ -368,25 +397,25 @@ function coverHtml(doc: PresupuestoDocData, logoWhite: string | null, pageTotal:
 
   return `
   <div id="page" style="width:${PW}px;height:${PH}px;background:#fff;position:relative;overflow:hidden;font-family:${FONT};color:${INK}">
-    <!-- mitad superior navy -->
-    <div style="position:absolute;top:0;left:0;width:${PW}px;height:${topH}px;overflow:hidden;background:linear-gradient(135deg,${NAVY} 0%,#0e2a44 55%,${TEAL} 150%)">
-      ${triangles(360, '#ffffff', [0.08, 0.06, 0.045, 0.07, 0.03], 'top:-44px;right:-56px')}
-      ${triangles(200, CYAN, [0.2, 0.14, 0.09, 0.15, 0.07], `bottom:34px;left:${PADX}px`)}
-      <div style="position:absolute;top:60px;left:${PADX}px;right:${PADX}px">
+    <!-- mitad superior navy: hero centrado (logo apilado + título) -->
+    <div style="position:absolute;top:0;left:0;width:${PW}px;height:${topH}px;overflow:hidden;background:linear-gradient(135deg,${NAVY} 0%,#0e2a44 55%,${TEAL} 155%);
+         display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 ${PADX}px;box-sizing:border-box">
+      ${triangles(360, '#ffffff', [0.08, 0.06, 0.045, 0.07, 0.03], 'top:-54px;right:-60px')}
+      ${triangles(220, CYAN, [0.16, 0.11, 0.07, 0.12, 0.05], `bottom:24px;left:-36px`)}
+      <div style="position:relative">
         ${logo}
-        <div style="margin-top:14px;font-size:12px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#9cc7e4">Servicios para administradores de consorcios</div>
-      </div>
-      <div style="position:absolute;left:${PADX}px;bottom:54px;right:${PADX}px">
-        <div style="font-size:13px;font-weight:700;letter-spacing:5px;text-transform:uppercase;color:${CYAN}">Propuesta comercial</div>
-        <div style="margin-top:10px;font-size:62px;font-weight:800;letter-spacing:3px;text-transform:uppercase;color:#fff;line-height:1">Presupuesto</div>
+        <div style="margin-top:20px;font-size:12px;font-weight:600;letter-spacing:2.4px;text-transform:uppercase;color:#9cc7e4">Servicios para administradores de consorcios</div>
+        <div style="margin:24px auto 0;width:64px;height:3px;background:${CYAN}"></div>
+        <div style="margin-top:22px;font-size:13px;font-weight:700;letter-spacing:5px;text-transform:uppercase;color:${CYAN}">Propuesta comercial</div>
+        <div style="margin-top:8px;font-size:58px;font-weight:800;letter-spacing:3px;text-transform:uppercase;color:#fff;line-height:1">Presupuesto</div>
       </div>
     </div>
     <!-- banda de marca -->
     <div style="position:absolute;top:${topH - 6}px;left:0;width:${PW}px;height:6px;background:linear-gradient(90deg,${CYAN} 0%,${CYAN} 55%,${TEAL} 100%)"></div>
-    <!-- mitad inferior clara -->
+    <!-- mitad inferior clara: bloque "preparado para" centrado verticalmente -->
     <div style="position:absolute;top:${topH}px;left:0;width:${PW}px;height:${PH - topH}px;background:#fff;overflow:hidden">
       ${triangles(230, TEAL, [0.06, 0.05, 0.035, 0.05, 0.03], `bottom:52px;right:-30px`)}
-      <div style="position:absolute;top:44px;left:${PADX}px;right:${PADX}px">
+      <div style="position:absolute;top:0;left:${PADX}px;right:${PADX}px;bottom:96px;display:flex;flex-direction:column;justify-content:center">
         <div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${CYAN}">Preparado para</div>
         <div style="margin-top:8px;font-size:26px;font-weight:800;color:${NAVY};line-height:1.2">${escapeHtml(doc.dest_nombre)}</div>
         ${destBloque}${destMetaHtml}
@@ -478,14 +507,23 @@ export async function composePages(
 
   // 1) Armar el stream ORDENADO de bloques del cuerpo:
   //    secciones 'inicio' → fichas de servicio → totales → secciones 'final'.
-  //    (Default: Quiénes somos al inicio, Beneficios al final.) Cada uno se mide
-  //    y empaqueta igual → un solo motor, sin cortes a media ficha/sección.
+  //    (Default: Quiénes somos al inicio, Beneficios al final; Libre según se
+  //    configure.) Cada uno se mide y empaqueta igual → un solo motor, sin
+  //    cortes a media ficha/sección. Las imágenes de banner se resuelven a data
+  //    URL (fiables en el raster, sin tainting del canvas).
   const sec = doc.snapshot.secciones;
-  const secList: PresupuestoSeccion[] = sec ? [sec.quienes_somos, sec.beneficios] : [];
-  const visibles = secList.filter((s) => s && s.visible && s.texto.trim().length > 0);
+  const secList: PresupuestoSeccion[] = sec
+    ? ([sec.quienes_somos, sec.beneficios, sec.libre].filter(Boolean) as PresupuestoSeccion[])
+    : [];
+  const visibles = secList.filter((s) => s && s.visible && seccionTieneContenido(s));
+  const imgs = await Promise.all(visibles.map((s) => resolveSeccionImg(s.imagen)));
   let seccIdx = 0;
-  const inicioHtml = visibles.filter((s) => s.posicion === 'inicio').map((s) => seccionHtml(s, seccIdx++));
-  const finalHtml = visibles.filter((s) => s.posicion === 'final').map((s) => seccionHtml(s, seccIdx++));
+  const inicioHtml: string[] = [];
+  const finalHtml: string[] = [];
+  visibles.forEach((s, i) => {
+    const html = seccionHtml(s, seccIdx++, imgs[i] ?? null);
+    (s.posicion === 'inicio' ? inicioHtml : finalHtml).push(html);
+  });
 
   const stream: string[] = [
     ...inicioHtml,
@@ -524,9 +562,15 @@ export async function composePages(
 // --------------------------------------------------------------------------
 // Assets (logo → data URL, cacheado)
 // --------------------------------------------------------------------------
-async function urlToDataUrl(url: string | null): Promise<string | null> {
+interface ToDataUrlOpts {
+  maxDim?: number; // downscalea el lado mayor a este máximo (px)
+  mime?: 'image/png' | 'image/jpeg';
+  quality?: number; // sólo jpeg
+}
+async function urlToDataUrl(url: string | null, opts: ToDataUrlOpts = {}): Promise<string | null> {
   if (!url) return null;
-  if (url.startsWith('data:')) return url;
+  if (url.startsWith('data:')) return url; // ya resuelto (p. ej. imagen subida)
+  const { maxDim, mime = 'image/png', quality = 0.85 } = opts;
   return new Promise<string | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -534,13 +578,20 @@ async function urlToDataUrl(url: string | null): Promise<string | null> {
     img.onload = () => {
       clearTimeout(timer);
       try {
+        let w = img.naturalWidth;
+        let h = img.naturalHeight;
+        if (maxDim && Math.max(w, h) > maxDim) {
+          const r = maxDim / Math.max(w, h);
+          w = Math.round(w * r);
+          h = Math.round(h * r);
+        }
         const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
+        canvas.width = w;
+        canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0);
-        resolve(canvas.toDataURL('image/png'));
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(mime === 'image/jpeg' ? canvas.toDataURL('image/jpeg', quality) : canvas.toDataURL('image/png'));
       } catch {
         resolve(null);
       }
@@ -558,6 +609,19 @@ export async function resolveLogoWhite(): Promise<string | null> {
   if (_logoWhiteCache !== undefined) return _logoWhiteCache;
   _logoWhiteCache = await urlToDataUrl(LOGO_WHITE);
   return _logoWhiteCache;
+}
+
+// Banners de sección → data URL (cacheado por src). Las imágenes subidas ya vienen
+// como data URL (passthrough); las de default (/presupuestos/*.jpg) se bajan a
+// JPEG ≤1400px para un raster liviano y sin tainting del canvas.
+const _seccionImgCache = new Map<string, string | null>();
+async function resolveSeccionImg(src: string | null | undefined): Promise<string | null> {
+  if (!src) return null;
+  if (src.startsWith('data:')) return src;
+  if (_seccionImgCache.has(src)) return _seccionImgCache.get(src) ?? null;
+  const data = await urlToDataUrl(src, { maxDim: 1400, mime: 'image/jpeg', quality: 0.82 });
+  _seccionImgCache.set(src, data);
+  return data;
 }
 
 // --------------------------------------------------------------------------

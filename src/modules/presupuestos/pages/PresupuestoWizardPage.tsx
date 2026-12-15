@@ -19,6 +19,7 @@ import { toast } from '@/lib/toast';
 import {
   ArrowLeft, ArrowRight, Plus, Trash2, Check, Download, Mail, Save, Send, X,
   Search, Loader2, Eye, EyeOff, Building2, UserPlus, Info, GripVertical,
+  ImagePlus, RotateCcw, ImageOff,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button, Field, Input, Select, Textarea, Tooltip, useConfirm } from '@/components/common';
@@ -31,16 +32,57 @@ import {
   recalcSnapshot, unidadLabelPorModo, calcSubtotalLinea,
   type PresupuestoLinea, type PresupuestoSnapshot, type PresupuestoInput,
   type DescuentoModo, type PresupuestoEstado, type Presupuesto,
-  type PresupuestoSecciones, type PresupuestoSeccion, type SeccionPosicion,
+  type PresupuestoSeccion, type SeccionPosicion, type PresupuestoVisibilidad,
 } from '@/services/api/presupuestos';
-import { crearSeccionesDefault, normalizarSecciones, SECCION_MAXLEN } from '../lib/narrativas';
+import {
+  crearSeccionesDefault, normalizarSecciones, SECCION_MAXLEN,
+  crearVisibilidadDefault, normalizarVisibilidad, IMAGEN_DEFAULT,
+  type SeccionesCompletas,
+} from '../lib/narrativas';
+import { seccionTextLength } from '../lib/sanitizeRich';
 import { iconForServicio } from '../lib/servicioIconos';
 import {
   renderPresupuestoPdfBlob, descargarBlob, fmtMoney, type PresupuestoDocData,
 } from '../lib/presupuestoRender';
+import { SeccionRichEditor } from '../components/SeccionRichEditor';
 import { PresupuestoPreview } from '../components/PresupuestoPreview';
 
-const STEP_LABELS = ['Destinatario', 'Servicios', 'Condiciones', 'Revisión'];
+const STEP_LABELS = ['Destinatario', 'Servicios', 'Condiciones', 'Secciones', 'Revisión'];
+const REVISION_STEP = STEP_LABELS.length - 1; // 4
+const HINT_OPCIONAL = 'Si no se completa, no aparece en el PDF.';
+
+// Reduce una imagen a data URL (máx 1400px, JPEG) para guardarla inline en el
+// snapshot (inmutable, sin bucket ni URLs firmadas). Devuelve null si falla.
+async function fileToDataUrl(file: File, maxDim = 1400, quality = 0.82): Promise<string | null> {
+  const src = await new Promise<string | null>((resolve) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : null);
+    fr.onerror = () => resolve(null);
+    fr.readAsDataURL(file);
+  });
+  if (!src) return null;
+  return new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.naturalWidth;
+      let h = img.naturalHeight;
+      if (Math.max(w, h) > maxDim) {
+        const r = maxDim / Math.max(w, h);
+        w = Math.round(w * r);
+        h = Math.round(h * r);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(null);
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
 
 function lineaFromServicio(s: ServicioListItem): PresupuestoLinea {
   const modo = (s.precio_modo || 'fijo') as PresupuestoLinea['precio_modo'];
@@ -91,7 +133,9 @@ export function PresupuestoWizardPage() {
   const [descuentoModo, setDescuentoModo] = useState<DescuentoModo>('none');
   const [descuentoValor, setDescuentoValor] = useState<number>(0);
   const [notas, setNotas] = useState('');
-  const [secciones, setSecciones] = useState<PresupuestoSecciones>(() => crearSeccionesDefault());
+  const [secciones, setSecciones] = useState<SeccionesCompletas>(() => crearSeccionesDefault());
+  // Ojito por campo de condiciones (ronda 2): si un campo está oculto, no va al PDF.
+  const [vis, setVis] = useState<PresupuestoVisibilidad>(() => crearVisibilidadDefault());
 
   // Acciones
   const [guardando, setGuardando] = useState(false);
@@ -143,6 +187,7 @@ export function PresupuestoWizardPage() {
           setDescuentoValor(Number(p.descuento_valor ?? 0));
           setNotas(p.notas ?? '');
           setSecciones(normalizarSecciones(p.snapshot.secciones));
+          setVis(normalizarVisibilidad(p.snapshot.vis));
         } else if (alive && !r.ok) {
           toast.error('No se pudo cargar el presupuesto');
           navigate('/gerencia/presupuestos');
@@ -154,8 +199,12 @@ export function PresupuestoWizardPage() {
   }, [id, isEdit, navigate]);
 
   const patchSeccion = useCallback(
-    (key: keyof PresupuestoSecciones, p: Partial<PresupuestoSeccion>) =>
+    (key: keyof SeccionesCompletas, p: Partial<PresupuestoSeccion>) =>
       setSecciones((s) => ({ ...s, [key]: { ...s[key], ...p } })),
+    [],
+  );
+  const patchVis = useCallback(
+    (p: Partial<PresupuestoVisibilidad>) => setVis((v) => ({ ...v, ...p })),
     [],
   );
 
@@ -169,9 +218,9 @@ export function PresupuestoWizardPage() {
         descuento_calculado: 0, total: 0,
         validez_dias: validezDias, forma_pago: formaPago.trim() || null,
         notas: notas.trim() || null, mensaje: mensaje.trim() || null, moneda: 'ARS',
-        secciones,
+        secciones, vis,
       }),
-    [lineas, descuentoModo, descuentoValor, validezDias, formaPago, notas, mensaje, secciones],
+    [lineas, descuentoModo, descuentoValor, validezDias, formaPago, notas, mensaje, secciones, vis],
   );
 
   const docData: PresupuestoDocData = useMemo(
@@ -188,7 +237,7 @@ export function PresupuestoWizardPage() {
   );
 
   const stepValid = useMemo(
-    () => [destNombre.trim().length > 0, lineas.length > 0, true, true],
+    () => [destNombre.trim().length > 0, lineas.length > 0, true, true, true],
     [destNombre, lineas.length],
   );
   const puedeAvanzar = stepValid[step];
@@ -371,11 +420,14 @@ export function PresupuestoWizardPage() {
             descuentoModo={descuentoModo} setDescuentoModo={setDescuentoModo}
             descuentoValor={descuentoValor} setDescuentoValor={setDescuentoValor}
             notas={notas} setNotas={setNotas}
-            secciones={secciones} patchSeccion={patchSeccion}
+            vis={vis} patchVis={patchVis}
             snapshot={snapshot}
           />
         )}
         {step === 3 && (
+          <StepSecciones secciones={secciones} patchSeccion={patchSeccion} />
+        )}
+        {step === REVISION_STEP && (
           <div className="grid gap-6 lg:grid-cols-[1fr_minmax(0,560px)]">
             <div className="order-2 lg:order-1">
               <PresupuestoPreview doc={docData} />
@@ -426,7 +478,7 @@ export function PresupuestoWizardPage() {
               <Info size={14} /> {bloqueoMsg}
             </span>
           )}
-          {step < 3 ? (
+          {step < REVISION_STEP ? (
             <Tooltip label={bloqueoMsg ?? ''} enabled={!!bloqueoMsg} side="top">
               <span className="inline-flex">
                 <Button variant="primary" onClick={() => puedeAvanzar && setStep(step + 1)} disabled={!puedeAvanzar}>
@@ -859,30 +911,46 @@ function StepCondiciones(props: {
   descuentoModo: DescuentoModo; setDescuentoModo: (v: DescuentoModo) => void;
   descuentoValor: number; setDescuentoValor: (v: number) => void;
   notas: string; setNotas: (v: string) => void;
-  secciones: PresupuestoSecciones;
-  patchSeccion: (key: keyof PresupuestoSecciones, p: Partial<PresupuestoSeccion>) => void;
+  vis: PresupuestoVisibilidad;
+  patchVis: (p: Partial<PresupuestoVisibilidad>) => void;
   snapshot: PresupuestoSnapshot;
 }) {
   const p = props;
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      <p className="flex items-start gap-1.5 text-xs text-brand-muted">
+        <Info size={14} className="mt-px shrink-0 text-brand-cyan" />
+        El <span className="font-semibold text-brand-ink">ojito</span> de cada campo define si aparece en el PDF. Un campo que dejes vacío tampoco aparece: el documento se reacomoda solo.
+      </p>
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-5">
-          <Field label="Mensaje de portada" hint="Breve presentación — aparece en la portada del PDF">
-            <Textarea value={p.mensaje} maxLength={600} onChange={(e) => p.setMensaje(e.target.value)} rows={4} placeholder="Estimado/a: a continuación le acercamos nuestra propuesta de servicios…" />
+          <Field
+            label={<LabelConOjito text="Mensaje de portada" visible={p.vis.mensaje} onToggle={() => p.patchVis({ mensaje: !p.vis.mensaje })} />}
+            hint={p.vis.mensaje ? HINT_OPCIONAL : 'Oculto: no aparece en el PDF aunque lo completes.'}
+          >
+            <Textarea value={p.mensaje} maxLength={600} onChange={(e) => p.setMensaje(e.target.value)} rows={4} className={cn(!p.vis.mensaje && 'opacity-60')} placeholder="Estimado/a: a continuación le acercamos nuestra propuesta de servicios…" />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Validez (días)">
-              <Input type="number" min={0} value={p.validezDias ?? ''} onChange={(e) => p.setValidezDias(e.target.value === '' ? null : Math.max(0, Number(e.target.value)))} placeholder="15" className="tabular-nums" />
+            <Field
+              label={<LabelConOjito text="Validez (días)" visible={p.vis.validez} onToggle={() => p.patchVis({ validez: !p.vis.validez })} />}
+              hint={p.vis.validez ? HINT_OPCIONAL : 'Oculto en el PDF.'}
+            >
+              <Input type="number" min={0} value={p.validezDias ?? ''} onChange={(e) => p.setValidezDias(e.target.value === '' ? null : Math.max(0, Number(e.target.value)))} placeholder="15" className={cn('tabular-nums', !p.vis.validez && 'opacity-60')} />
             </Field>
-            <Field label="Forma de pago">
-              <Input value={p.formaPago} maxLength={120} onChange={(e) => p.setFormaPago(e.target.value)} placeholder="Transferencia / efectivo" />
+            <Field
+              label={<LabelConOjito text="Forma de pago" visible={p.vis.forma_pago} onToggle={() => p.patchVis({ forma_pago: !p.vis.forma_pago })} />}
+              hint={p.vis.forma_pago ? HINT_OPCIONAL : 'Oculto en el PDF.'}
+            >
+              <Input value={p.formaPago} maxLength={120} onChange={(e) => p.setFormaPago(e.target.value)} placeholder="Transferencia / efectivo" className={cn(!p.vis.forma_pago && 'opacity-60')} />
             </Field>
           </div>
-          <Field label="Notas adicionales" hint="Opcional — aparece en el resumen">
+          <Field
+            label={<LabelConOjito text="Notas adicionales" visible={p.vis.notas} onToggle={() => p.patchVis({ notas: !p.vis.notas })} />}
+            hint={p.vis.notas ? HINT_OPCIONAL : 'Oculto: no aparece en el PDF aunque las completes.'}
+          >
             {/* maxLength acota el bloque de totales del PDF (C-H2) para que notas
                 largas no derramen la página. */}
-            <Textarea value={p.notas} maxLength={800} onChange={(e) => p.setNotas(e.target.value)} rows={3} />
+            <Textarea value={p.notas} maxLength={800} onChange={(e) => p.setNotas(e.target.value)} rows={3} className={cn(!p.vis.notas && 'opacity-60')} />
           </Field>
         </div>
 
@@ -926,45 +994,147 @@ function StepCondiciones(props: {
           </div>
         </div>
       </div>
-
-      {/* Item 5 · Secciones de presentación */}
-      <div>
-        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-brand-muted">Secciones de presentación</h3>
-        <p className="mb-3 text-xs text-brand-muted">
-          Texto institucional editable. El ojito define si va en el PDF; podés ubicar cada sección al principio o al final del documento.
-        </p>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <SeccionEditor seccion={p.secciones.quienes_somos} onChange={(c) => p.patchSeccion('quienes_somos', c)} />
-          <SeccionEditor seccion={p.secciones.beneficios} onChange={(c) => p.patchSeccion('beneficios', c)} />
-        </div>
-      </div>
     </div>
   );
 }
 
-function SeccionEditor(props: { seccion: PresupuestoSeccion; onChange: (p: Partial<PresupuestoSeccion>) => void }) {
-  const { seccion: s, onChange } = props;
+// =========================================================================
+// Paso 4 · Secciones de presentación (item 8 · paso propio · ronda 2)
+// =========================================================================
+function StepSecciones(props: {
+  secciones: SeccionesCompletas;
+  patchSeccion: (key: keyof SeccionesCompletas, p: Partial<PresupuestoSeccion>) => void;
+}) {
+  const { secciones: s, patchSeccion } = props;
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div>
+        <h3 className="text-sm font-semibold text-brand-ink">Secciones de presentación</h3>
+        <p className="mt-1 text-xs text-brand-muted">
+          Texto institucional con formato (negrita, itálica, subrayado, color) y un banner de imagen. El ojito define si
+          cada sección va en el PDF; podés ubicarla al principio o al final del documento.
+        </p>
+      </div>
+      <SeccionCard chip="Quiénes somos" seccion={s.quienes_somos} defImagen={IMAGEN_DEFAULT.quienes_somos} onChange={(c) => patchSeccion('quienes_somos', c)} />
+      <SeccionCard chip="Beneficios de la plataforma" seccion={s.beneficios} defImagen={IMAGEN_DEFAULT.beneficios} onChange={(c) => patchSeccion('beneficios', c)} />
+      <SeccionCard chip="Sección libre" seccion={s.libre} esLibre onChange={(c) => patchSeccion('libre', c)} />
+    </div>
+  );
+}
+
+// Label con ojito inline (para los campos de condiciones).
+function LabelConOjito(props: { text: string; visible: boolean; onToggle: () => void }) {
+  return (
+    <span className="flex items-center justify-between gap-2">
+      <span>{props.text}</span>
+      <Tooltip label={props.visible ? 'Aparece en el PDF' : 'Oculto en el PDF'} side="left">
+        <button
+          type="button"
+          onClick={props.onToggle}
+          aria-pressed={props.visible}
+          className={cn(
+            'inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-semibold normal-case transition',
+            props.visible ? 'text-brand-cyan hover:bg-brand-cyan/10' : 'text-slate-400 hover:bg-slate-100',
+          )}
+        >
+          {props.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+          {props.visible ? 'Visible' : 'Oculto'}
+        </button>
+      </Tooltip>
+    </span>
+  );
+}
+
+function SeccionCard(props: {
+  chip: string;
+  seccion: PresupuestoSeccion;
+  onChange: (p: Partial<PresupuestoSeccion>) => void;
+  defImagen?: string;
+  esLibre?: boolean;
+}) {
+  const { chip, seccion: s, onChange, defImagen, esLibre } = props;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [subiendo, setSubiendo] = useState(false);
+  const largo = seccionTextLength(s.texto);
+  const sinContenido = largo === 0 && !s.imagen;
+
+  const onPickImage = async (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { toast.error('El archivo debe ser una imagen'); return; }
+    if (file.size > 12 * 1024 * 1024) { toast.error('La imagen es muy pesada (máx 12 MB)'); return; }
+    setSubiendo(true);
+    try {
+      const data = await fileToDataUrl(file);
+      if (!data) { toast.error('No se pudo procesar la imagen'); return; }
+      onChange({ imagen: data });
+    } finally {
+      setSubiendo(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const miniBtn = 'inline-flex items-center gap-1 rounded-sm border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-brand-ink transition hover:bg-slate-50 disabled:opacity-50';
+  const ghostBtn = 'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium text-brand-muted transition hover:bg-slate-100';
+
   return (
     <div className={cn('rounded-sm border p-4 transition', s.visible ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50/70')}>
+      {/* Chip de la sección + ojito */}
       <div className="flex items-center justify-between gap-2">
-        <Input
-          value={s.titulo}
-          maxLength={60}
-          onChange={(e) => onChange({ titulo: e.target.value })}
-          className="py-1.5 font-semibold text-brand-ink"
-          placeholder="Título de la sección"
-        />
+        <span className="rounded-sm bg-brand-cyan/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-cyan">{chip}</span>
         <Tooltip label={s.visible ? 'Se incluye en el PDF' : 'No se incluye en el PDF'} side="left">
           <button
             type="button"
             onClick={() => onChange({ visible: !s.visible })}
-            className={cn('shrink-0 rounded-sm p-1.5 transition', s.visible ? 'text-brand-cyan hover:bg-brand-cyan/10' : 'text-slate-400 hover:bg-slate-100')}
+            aria-pressed={s.visible}
+            className={cn('inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs font-medium transition', s.visible ? 'text-brand-cyan hover:bg-brand-cyan/10' : 'text-slate-400 hover:bg-slate-100')}
           >
-            {s.visible ? <Eye size={16} /> : <EyeOff size={16} />}
+            {s.visible ? <Eye size={15} /> : <EyeOff size={15} />}
+            {s.visible ? 'Visible' : 'Oculta'}
           </button>
         </Tooltip>
       </div>
 
+      <Field label="Título" className="mt-3" hint={esLibre ? HINT_OPCIONAL : undefined}>
+        <Input
+          value={s.titulo}
+          maxLength={60}
+          onChange={(e) => onChange({ titulo: e.target.value })}
+          className="font-semibold text-brand-ink"
+          placeholder={esLibre ? 'Título de la sección libre' : 'Título de la sección'}
+        />
+      </Field>
+
+      {/* Banner de imagen (default precargado · reemplazable · quitable) */}
+      <div className="mt-3">
+        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-brand-muted">Imagen de banner</div>
+        <div className="flex items-center gap-3">
+          <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-sm border border-slate-200 bg-slate-50">
+            {s.imagen ? (
+              <img src={s.imagen} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-slate-300"><ImageOff size={18} /></div>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => void onPickImage(e.target.files?.[0] ?? null)} />
+            <button type="button" className={miniBtn} onClick={() => fileRef.current?.click()} disabled={subiendo}>
+              {subiendo ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />} {s.imagen ? 'Reemplazar' : 'Agregar imagen'}
+            </button>
+            {defImagen && s.imagen !== defImagen && (
+              <button type="button" className={ghostBtn} onClick={() => onChange({ imagen: defImagen })}>
+                <RotateCcw size={14} /> Imagen por defecto
+              </button>
+            )}
+            {s.imagen && (
+              <button type="button" className={ghostBtn} onClick={() => onChange({ imagen: null })}>
+                <X size={14} /> Quitar
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Posición en el documento */}
       <div className="mt-3 flex items-center gap-1.5">
         <GripVertical size={13} className="text-slate-400" />
         <span className="text-[11px] font-semibold uppercase tracking-wide text-brand-muted">Ubicación</span>
@@ -974,10 +1144,7 @@ function SeccionEditor(props: { seccion: PresupuestoSeccion; onChange: (p: Parti
               key={pos}
               type="button"
               onClick={() => onChange({ posicion: pos })}
-              className={cn(
-                'rounded-sm px-2.5 py-1 text-xs font-medium transition',
-                s.posicion === pos ? 'bg-brand-cyan text-white' : 'text-brand-muted hover:bg-slate-100',
-              )}
+              className={cn('rounded-sm px-2.5 py-1 text-xs font-medium transition', s.posicion === pos ? 'bg-brand-cyan text-white' : 'text-brand-muted hover:bg-slate-100')}
             >
               {pos === 'inicio' ? 'Al principio' : 'Al final'}
             </button>
@@ -985,21 +1152,18 @@ function SeccionEditor(props: { seccion: PresupuestoSeccion; onChange: (p: Parti
         </div>
       </div>
 
-      <Textarea
-        value={s.texto}
-        maxLength={SECCION_MAXLEN}
-        onChange={(e) => onChange({ texto: e.target.value })}
-        rows={7}
-        className={cn('mt-3', !s.visible && 'opacity-60')}
-        placeholder="Texto de la sección…"
-      />
+      {/* Cuerpo enriquecido */}
+      <div className={cn('mt-3', !s.visible && 'opacity-60')}>
+        <SeccionRichEditor value={s.texto} onChange={(html) => onChange({ texto: html })} placeholder="Texto de la sección…" />
+      </div>
       <p className="mt-1.5 text-[11px] text-brand-muted">
-        Tip: las líneas que arranquen con «- » se muestran como viñetas. {s.texto.length}/{SECCION_MAXLEN}
+        Negrita, itálica, subrayado, viñetas y colores de marca para resaltar palabras clave. {largo}/{SECCION_MAXLEN}
       </p>
-      {s.visible && !s.texto.trim() && (
-        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-amber-600">
-          <Info size={12} /> Sin texto no aparece en el PDF, aunque esté activada.
-        </p>
+      {largo > SECCION_MAXLEN && (
+        <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-600"><Info size={12} /> El texto es largo y podría desbordar la página. Recortá un poco.</p>
+      )}
+      {s.visible && sinContenido && (
+        <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-600"><Info size={12} /> Vacía: sin texto ni imagen no aparece en el PDF, aunque esté activada.</p>
       )}
     </div>
   );
