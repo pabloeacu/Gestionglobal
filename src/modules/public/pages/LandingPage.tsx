@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { SiteNav } from '@/components/site/SiteNav';
 import { SiteFooter } from '@/components/site/SiteFooter';
-import { PromoActualizacionPopup } from '../components/PromoActualizacionPopup';
+import { PromoLexphPopup } from '../components/PromoLexphPopup';
 import { OpinionesServicios, OpinionesAlumnos } from '../components/LandingOpiniones';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { HighlightMark } from '@/components/brand/HighlightMark';
@@ -196,7 +196,9 @@ export function LandingPage() {
       <FinalCTA />
 
       <SiteFooter />
-      <PromoActualizacionPopup />
+      {/* El pop del Curso de Actualización (PromoActualizacionPopup) se retiró al
+          cerrar inscripciones a fin de año; ahora el pop empuja LexPH (DGG-244). */}
+      <PromoLexphPopup />
     </div>
   );
 }
