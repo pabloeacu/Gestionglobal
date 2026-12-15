@@ -7883,8 +7883,21 @@ obligación", commit 78c054c).
   (2) todo campo de texto libre que alimente el PDF necesita `maxLength` (invariante: ningún bloque
   del render supera `PACK_AVAIL`); (3) coherencia aviso↔display (§6-e): si una condición excluye un
   elemento del render, el control que lo activa debe avisarlo.
+- **(f · hallazgo de la prueba en vivo) Singular mal del rótulo de unidad en la ficha:**
+  `cantidadLabel` singularizaba con `unidad_label.replace(/s$/,'')` → el rótulo de DOS palabras
+  "unidades funcionales" quedaba "1 unidades funcionale" en el kicker de la ficha (bug PRE-EXISTENTE
+  del build original de DGG-282, visible en el PDF del cliente para `por_unidad_funcional` con
+  cantidad 1; "consorcios"→"consorcio" y "trámites"→"trámite" sí salían bien por ser una palabra).
+  **Fix:** mapa `UNIDAD_SINGULAR` de los 3 rótulos app-controlados (`consorcios`→`consorcio`,
+  `unidades funcionales`→`unidad funcional`, `trámites`→`trámite`) con el strip ingenuo como fallback
+  para rótulos futuros. (Singularización algorítmica del español es ambigua — "trámites"→"trámite"
+  pero "unidades"→"unidad", ambos terminan en "es" — por eso un mapa, no una regex.)
 - **Verificación:** build limpio (tsc+vite); EJERCITAR e2e en BD (`presupuesto_recalc_snapshot` +
   `presupuesto_crear` con rollback) confirmó que `secciones` + `incluye` editado persisten vía el
-  merge `||` del server y los totales dan bien; prueba en vivo en Vercel (desktop + 360px).
+  merge `||` del server y los totales dan bien; prueba en vivo en Vercel (gerente): los 8 retoques
+  OK e2e, borrador P-0007 guardado+verificado en BD (secciones+incluye editado persisten por el path
+  real front→RPC) y luego borrado + secuencia restaurada (0 filas, sin rastro). Mobile 360px: no se
+  pudo render real (Chrome de Pablo clavado a 1440 full-screen + in-app browser sin auth) → verificado
+  por clases responsive (todo 2-col stackea con `sm:`/`lg:`).
 - **Fecha / módulo:** 2026-12-14 · DGG-282 (Presupuestos) · `PresupuestoWizardPage.tsx`,
   `presupuestoRender.ts`, `servicioIconos.ts`, `narrativas.ts` (nuevos), `api/presupuestos.ts`.

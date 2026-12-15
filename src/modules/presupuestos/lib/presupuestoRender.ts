@@ -186,9 +186,21 @@ export function toDocData(
 // --------------------------------------------------------------------------
 // Bloques de contenido (sin envoltorio de página)
 // --------------------------------------------------------------------------
+// Singular correcto de los rótulos de unidad conocidos (app-controlados en
+// `unidadLabelPorModo`). Un `.replace(/s$/,'')` ingenuo rompía el rótulo de dos
+// palabras ("unidades funcionales" → "unidades funcionale"); acá mapeamos los
+// 3 casos reales y dejamos el strip ingenuo como fallback para rótulos futuros.
+const UNIDAD_SINGULAR: Record<string, string> = {
+  consorcios: 'consorcio',
+  'unidades funcionales': 'unidad funcional',
+  'trámites': 'trámite',
+};
 function cantidadLabel(l: PresupuestoLinea): string | null {
   if (!l.unidad_label) return null;
-  if (l.cantidad <= 1) return `1 ${l.unidad_label.replace(/s$/, '')}`;
+  if (l.cantidad <= 1) {
+    const sing = UNIDAD_SINGULAR[l.unidad_label] ?? l.unidad_label.replace(/s$/, '');
+    return `1 ${sing}`;
+  }
   return `${l.cantidad} ${l.unidad_label}`;
 }
 
