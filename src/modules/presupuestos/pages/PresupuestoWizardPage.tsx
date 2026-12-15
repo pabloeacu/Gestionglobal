@@ -2,14 +2,26 @@
 // Stepper: Destinatario → Servicios → Condiciones → Revisión (preview WYSIWYG).
 // El preview usa el MISMO motor que el PDF (composePages) → nunca divergen.
 // Persistencia por RPC (R4/R5); el total lo recalcula el server (R18).
+//
+// Retoques DGG-282 (8 ítems de Pablo):
+//  1) alto fijo del wizard + body scrolleable + footer (Atrás/Siguiente) pinneado.
+//  2) stepper con línea conectora que une los nodos (completado=cyan, futuro=gris).
+//  3) Destinatario = switch mutuamente excluyente Administración existente ↔ Nuevo.
+//  4) "Siguiente" bloqueado hasta tener destinatario (tooltip + aviso).
+//  5) Secciones "Quiénes somos" / "Beneficios" editables, con ojito y posición
+//     (inicio/final) independiente; se congelan en el snapshot.
+//  6) "Qué incluye" editable (bullets) además del ojito.
+//  7) ícono lucide por servicio del catálogo.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from '@/lib/toast';
 import {
-  ArrowLeft, ArrowRight, Plus, Trash2, Check, Download, Mail, Save, Send, Link2, X, Search, Loader2,
+  ArrowLeft, ArrowRight, Plus, Trash2, Check, Download, Mail, Save, Send, X,
+  Search, Loader2, Eye, EyeOff, Building2, UserPlus, Info, GripVertical,
 } from 'lucide-react';
-import { Button, Field, Input, Select, Textarea, Stepper, useConfirm, type Step } from '@/components/common';
+import { cn } from '@/lib/cn';
+import { Button, Field, Input, Select, Textarea, Tooltip, useConfirm } from '@/components/common';
 import { listServiciosActivos, type ServicioListItem } from '@/services/api/servicios';
 import {
   quickSearchAdministraciones, getAdministracionContacto, type AdministracionQuickRow,
@@ -19,18 +31,16 @@ import {
   recalcSnapshot, unidadLabelPorModo, calcSubtotalLinea,
   type PresupuestoLinea, type PresupuestoSnapshot, type PresupuestoInput,
   type DescuentoModo, type PresupuestoEstado, type Presupuesto,
+  type PresupuestoSecciones, type PresupuestoSeccion, type SeccionPosicion,
 } from '@/services/api/presupuestos';
+import { crearSeccionesDefault, normalizarSecciones, SECCION_MAXLEN } from '../lib/narrativas';
+import { iconForServicio } from '../lib/servicioIconos';
 import {
   renderPresupuestoPdfBlob, descargarBlob, fmtMoney, type PresupuestoDocData,
 } from '../lib/presupuestoRender';
 import { PresupuestoPreview } from '../components/PresupuestoPreview';
 
-const STEPS: Step[] = [
-  { key: 'dest', label: 'Destinatario' },
-  { key: 'serv', label: 'Servicios' },
-  { key: 'cond', label: 'Condiciones' },
-  { key: 'rev', label: 'Revisión' },
-];
+const STEP_LABELS = ['Destinatario', 'Servicios', 'Condiciones', 'Revisión'];
 
 function lineaFromServicio(s: ServicioListItem): PresupuestoLinea {
   const modo = (s.precio_modo || 'fijo') as PresupuestoLinea['precio_modo'];
@@ -81,11 +91,33 @@ export function PresupuestoWizardPage() {
   const [descuentoModo, setDescuentoModo] = useState<DescuentoModo>('none');
   const [descuentoValor, setDescuentoValor] = useState<number>(0);
   const [notas, setNotas] = useState('');
+  const [secciones, setSecciones] = useState<PresupuestoSecciones>(() => crearSeccionesDefault());
 
   // Acciones
   const [guardando, setGuardando] = useState(false);
   const [generando, setGenerando] = useState(false);
   const [enviando, setEnviando] = useState(false);
+
+  // Item 1 · alto fijo robusto: medimos el tope real del wizard respecto al
+  // viewport (captura topbar + banner de salud + safe-area iOS, todo lo que hay
+  // ARRIBA) y reservamos el footer institucional del layout (abajo). Así el body
+  // scrollea internamente y el footer (Atrás/Siguiente) queda a ras, sin doble
+  // scroll — a prueba del <footer>/<HealthFlowsBanner> de GerenciaLayout (B#1b).
+  const shellRef = useRef<HTMLDivElement>(null);
+  const [shellH, setShellH] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (cargando) return;
+    const recompute = () => {
+      const el = shellRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const h = window.innerHeight - top - 56; // ~footer institucional + aire
+      setShellH(Math.max(520, Math.round(h)));
+    };
+    recompute();
+    window.addEventListener('resize', recompute);
+    return () => window.removeEventListener('resize', recompute);
+  }, [cargando]);
 
   // Carga del catálogo + (si edita) del presupuesto existente.
   useEffect(() => {
@@ -110,6 +142,7 @@ export function PresupuestoWizardPage() {
           setDescuentoModo(p.descuento_modo);
           setDescuentoValor(Number(p.descuento_valor ?? 0));
           setNotas(p.notas ?? '');
+          setSecciones(normalizarSecciones(p.snapshot.secciones));
         } else if (alive && !r.ok) {
           toast.error('No se pudo cargar el presupuesto');
           navigate('/gerencia/presupuestos');
@@ -120,7 +153,14 @@ export function PresupuestoWizardPage() {
     return () => { alive = false; };
   }, [id, isEdit, navigate]);
 
+  const patchSeccion = useCallback(
+    (key: keyof PresupuestoSecciones, p: Partial<PresupuestoSeccion>) =>
+      setSecciones((s) => ({ ...s, [key]: { ...s[key], ...p } })),
+    [],
+  );
+
   // Snapshot derivado (fuente de verdad del preview; el server lo revalida).
+  // `secciones` viajan intactas: recalcSnapshot preserva y el server mergea (||).
   const snapshot: PresupuestoSnapshot = useMemo(
     () =>
       recalcSnapshot({
@@ -129,8 +169,9 @@ export function PresupuestoWizardPage() {
         descuento_calculado: 0, total: 0,
         validez_dias: validezDias, forma_pago: formaPago.trim() || null,
         notas: notas.trim() || null, mensaje: mensaje.trim() || null, moneda: 'ARS',
+        secciones,
       }),
-    [lineas, descuentoModo, descuentoValor, validezDias, formaPago, notas, mensaje],
+    [lineas, descuentoModo, descuentoValor, validezDias, formaPago, notas, mensaje, secciones],
   );
 
   const docData: PresupuestoDocData = useMemo(
@@ -151,6 +192,12 @@ export function PresupuestoWizardPage() {
     [destNombre, lineas.length],
   );
   const puedeAvanzar = stepValid[step];
+  // Motivo del bloqueo (item 4): tooltip + aviso inline en el footer.
+  const bloqueoMsg = useMemo(() => {
+    if (step === 0 && !stepValid[0]) return 'Cargá al menos el nombre del destinatario para continuar.';
+    if (step === 1 && !stepValid[1]) return 'Agregá al menos un servicio para continuar.';
+    return null;
+  }, [step, stepValid]);
 
   const buildInput = useCallback(
     (estado: PresupuestoEstado): PresupuestoInput => ({
@@ -274,111 +321,200 @@ export function PresupuestoWizardPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <div>
-          <button onClick={() => navigate('/gerencia/presupuestos')} className="mb-1 flex items-center gap-1.5 text-sm text-brand-muted hover:text-brand-ink">
-            <ArrowLeft size={15} /> Presupuestos
-          </button>
-          <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-brand-ink">
-            {guardado ? guardado.numero : 'Nuevo presupuesto'}
-          </h1>
-        </div>
-        {guardado && (
-          <span className={`rounded-sm px-2.5 py-1 text-xs font-semibold uppercase tracking-wide ${guardado.estado === 'emitido' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-            {guardado.estado === 'emitido' ? 'Emitido' : 'Borrador'}
-          </span>
-        )}
-      </div>
-
-      <div className="mb-6">
-        <Stepper steps={STEPS.map((s, i) => ({ ...s, invalid: i < step && !stepValid[i] }))} current={step} onJump={(i) => setStep(i)} />
-      </div>
-
-      {step === 0 && (
-        <StepDestinatario
-          nombre={destNombre} setNombre={setDestNombre}
-          cuit={destCuit} setCuit={setDestCuit}
-          email={destEmail} setEmail={setDestEmail}
-          bloque={destBloque} setBloque={setDestBloque}
-          administracionId={administracionId} setAdministracionId={setAdministracionId}
-        />
-      )}
-      {step === 1 && (
-        <StepServicios catalogo={catalogo} lineas={lineas} setLineas={setLineas} />
-      )}
-      {step === 2 && (
-        <StepCondiciones
-          mensaje={mensaje} setMensaje={setMensaje}
-          validezDias={validezDias} setValidezDias={setValidezDias}
-          formaPago={formaPago} setFormaPago={setFormaPago}
-          descuentoModo={descuentoModo} setDescuentoModo={setDescuentoModo}
-          descuentoValor={descuentoValor} setDescuentoValor={setDescuentoValor}
-          notas={notas} setNotas={setNotas}
-          snapshot={snapshot}
-        />
-      )}
-      {step === 3 && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_minmax(0,560px)]">
-          <div className="order-2 lg:order-1">
-            <PresupuestoPreview doc={docData} />
+    // Item 1 · alto fijo: header + stepper arriba, body scrolleable en el medio,
+    // footer (Atrás/Siguiente) SIEMPRE en la misma posición. min-h-0 habilita el
+    // scroll interno del body dentro del flex-col.
+    <div
+      ref={shellRef}
+      style={shellH ? { height: `${shellH}px` } : undefined}
+      className="mx-auto flex h-[calc(100dvh-10rem)] min-h-[520px] max-w-6xl flex-col"
+    >
+      {/* Cabecera fija */}
+      <div className="flex-none pb-4">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <button onClick={() => navigate('/gerencia/presupuestos')} className="mb-1 flex items-center gap-1.5 text-sm text-brand-muted hover:text-brand-ink">
+              <ArrowLeft size={15} /> Presupuestos
+            </button>
+            <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-brand-ink">
+              {guardado ? guardado.numero : 'Nuevo presupuesto'}
+            </h1>
           </div>
-          <div className="order-1 lg:order-2">
-            <div className="sticky top-4 space-y-4 rounded-sm border border-slate-200 bg-white p-5">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wide text-brand-muted">Total de la propuesta</div>
-                <div className="mt-1 font-display text-3xl font-bold tabular-nums text-brand-ink">{fmtMoney(snapshot.total)}</div>
-                <div className="mt-1 text-xs text-brand-muted">
-                  {snapshot.lineas.length} {snapshot.lineas.length === 1 ? 'servicio' : 'servicios'}
-                  {snapshot.descuento_calculado > 0 && ` · descuento ${fmtMoney(snapshot.descuento_calculado)}`}
+          {guardado && (
+            <span className={`rounded-sm px-2.5 py-1 text-xs font-semibold uppercase tracking-wide ${guardado.estado === 'emitido' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+              {guardado.estado === 'emitido' ? 'Emitido' : 'Borrador'}
+            </span>
+          )}
+        </div>
+        <WizardSteps current={step} stepValid={stepValid} onJump={(i) => setStep(i)} />
+      </div>
+
+      {/* Body scrolleable */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-2">
+        {step === 0 && (
+          <StepDestinatario
+            nombre={destNombre} setNombre={setDestNombre}
+            cuit={destCuit} setCuit={setDestCuit}
+            email={destEmail} setEmail={setDestEmail}
+            bloque={destBloque} setBloque={setDestBloque}
+            administracionId={administracionId} setAdministracionId={setAdministracionId}
+          />
+        )}
+        {step === 1 && (
+          <StepServicios catalogo={catalogo} lineas={lineas} setLineas={setLineas} />
+        )}
+        {step === 2 && (
+          <StepCondiciones
+            mensaje={mensaje} setMensaje={setMensaje}
+            validezDias={validezDias} setValidezDias={setValidezDias}
+            formaPago={formaPago} setFormaPago={setFormaPago}
+            descuentoModo={descuentoModo} setDescuentoModo={setDescuentoModo}
+            descuentoValor={descuentoValor} setDescuentoValor={setDescuentoValor}
+            notas={notas} setNotas={setNotas}
+            secciones={secciones} patchSeccion={patchSeccion}
+            snapshot={snapshot}
+          />
+        )}
+        {step === 3 && (
+          <div className="grid gap-6 lg:grid-cols-[1fr_minmax(0,560px)]">
+            <div className="order-2 lg:order-1">
+              <PresupuestoPreview doc={docData} />
+            </div>
+            <div className="order-1 lg:order-2">
+              <div className="sticky top-0 space-y-4 rounded-sm border border-slate-200 bg-white p-5">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-brand-muted">Total de la propuesta</div>
+                  <div className="mt-1 font-display text-3xl font-bold tabular-nums text-brand-ink">{fmtMoney(snapshot.total)}</div>
+                  <div className="mt-1 text-xs text-brand-muted">
+                    {snapshot.lineas.length} {snapshot.lineas.length === 1 ? 'servicio' : 'servicios'}
+                    {snapshot.descuento_calculado > 0 && ` · descuento ${fmtMoney(snapshot.descuento_calculado)}`}
+                  </div>
                 </div>
-              </div>
-              <div className="space-y-2 border-t border-slate-100 pt-4">
-                <Button variant="secondary" onClick={onGuardar} loading={guardando} className="w-full justify-center">
-                  <Save size={15} /> {guardarLabel}
-                </Button>
-                <Button variant="secondary" onClick={onDescargarPdf} loading={generando} className="w-full justify-center">
-                  <Download size={15} /> Descargar PDF
-                </Button>
-                <Button variant="primary" onClick={onEmitirYEnviar} loading={enviando} className="w-full justify-center" disabled={!destEmail.trim()}>
-                  <Send size={15} /> Emitir y enviar por email
-                </Button>
-                {!destEmail.trim() && (
-                  <p className="text-center text-xs text-brand-muted">Cargá un email para habilitar el envío</p>
-                )}
-                {guardado?.last_emailed_to && (
-                  <p className="flex items-center justify-center gap-1 text-center text-xs text-emerald-600">
-                    <Mail size={12} /> Enviado a {guardado.last_emailed_to}
-                  </p>
-                )}
+                <div className="space-y-2 border-t border-slate-100 pt-4">
+                  <Button variant="secondary" onClick={onGuardar} loading={guardando} className="w-full justify-center">
+                    <Save size={15} /> {guardarLabel}
+                  </Button>
+                  <Button variant="secondary" onClick={onDescargarPdf} loading={generando} className="w-full justify-center">
+                    <Download size={15} /> Descargar PDF
+                  </Button>
+                  <Button variant="primary" onClick={onEmitirYEnviar} loading={enviando} className="w-full justify-center" disabled={!destEmail.trim()}>
+                    <Send size={15} /> Emitir y enviar por email
+                  </Button>
+                  {!destEmail.trim() && (
+                    <p className="text-center text-xs text-brand-muted">Cargá un email para habilitar el envío</p>
+                  )}
+                  {guardado?.last_emailed_to && (
+                    <p className="flex items-center justify-center gap-1 text-center text-xs text-emerald-600">
+                      <Mail size={12} /> Enviado a {guardado.last_emailed_to}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Navegación del stepper */}
-      <div className="mt-8 flex items-center justify-between border-t border-slate-200 pt-5">
-        <Button variant="ghost" onClick={() => (step === 0 ? navigate('/gerencia/presupuestos') : setStep(step - 1))}>
-          <ArrowLeft size={15} /> {step === 0 ? 'Cancelar' : 'Atrás'}
-        </Button>
-        {step < 3 ? (
-          <Button variant="primary" onClick={() => setStep(step + 1)} disabled={!puedeAvanzar}>
-            Siguiente <ArrowRight size={15} />
-          </Button>
-        ) : (
-          <Button variant="secondary" onClick={onGuardar} loading={guardando}>
-            <Save size={15} /> {guardarLabel}
-          </Button>
         )}
+      </div>
+
+      {/* Footer pinneado (Atrás/Siguiente siempre en la misma posición) */}
+      <div className="flex-none border-t border-slate-200 bg-white pt-4">
+        <div className="flex items-center justify-between gap-3">
+          <Button variant="ghost" onClick={() => (step === 0 ? navigate('/gerencia/presupuestos') : setStep(step - 1))}>
+            <ArrowLeft size={15} /> {step === 0 ? 'Cancelar' : 'Atrás'}
+          </Button>
+          {bloqueoMsg && (
+            <span className="hidden items-center gap-1.5 text-xs text-amber-600 sm:flex">
+              <Info size={14} /> {bloqueoMsg}
+            </span>
+          )}
+          {step < 3 ? (
+            <Tooltip label={bloqueoMsg ?? ''} enabled={!!bloqueoMsg} side="top">
+              <span className="inline-flex">
+                <Button variant="primary" onClick={() => puedeAvanzar && setStep(step + 1)} disabled={!puedeAvanzar}>
+                  Siguiente <ArrowRight size={15} />
+                </Button>
+              </span>
+            </Tooltip>
+          ) : (
+            <Button variant="secondary" onClick={onGuardar} loading={guardando}>
+              <Save size={15} /> {guardarLabel}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
 // =========================================================================
-// Paso 1 · Destinatario
+// Stepper premium con línea conectora (item 2)
 // =========================================================================
+function WizardSteps(props: {
+  current: number;
+  stepValid: boolean[];
+  onJump: (i: number) => void;
+}) {
+  const { current, stepValid, onJump } = props;
+  const last = STEP_LABELS.length - 1;
+  return (
+    <ol className="flex">
+      {STEP_LABELS.map((label, i) => {
+        const done = i < current;
+        const active = i === current;
+        const invalid = i < current && !stepValid[i];
+        const clickable = i < current;
+        return (
+          <li key={label} className="relative flex flex-1 flex-col items-center">
+            {/* Línea conectora al siguiente nodo (detrás del círculo). */}
+            {i < last && (
+              <>
+                <span aria-hidden className="absolute left-1/2 top-4 h-0.5 w-full -translate-y-1/2 bg-slate-200" />
+                <span
+                  aria-hidden
+                  className="absolute left-1/2 top-4 h-0.5 -translate-y-1/2 bg-brand-cyan transition-all duration-300"
+                  style={{ width: i < current ? '100%' : '0%' }}
+                />
+              </>
+            )}
+            <button
+              type="button"
+              disabled={!clickable}
+              onClick={() => clickable && onJump(i)}
+              title={label}
+              aria-current={active ? 'step' : undefined}
+              className={cn(
+                'relative z-10 grid h-8 w-8 place-items-center rounded-full text-xs font-semibold ring-1 ring-inset transition',
+                invalid
+                  ? 'bg-red-50 text-red-600 ring-red-200'
+                  : done
+                    ? 'bg-emerald-500 text-white ring-emerald-500'
+                    : active
+                      ? 'bg-brand-cyan text-white ring-brand-cyan shadow-[0_0_0_4px_rgba(0,158,202,0.18)]'
+                      : 'bg-white text-brand-muted ring-slate-200',
+                clickable ? 'cursor-pointer hover:ring-slate-300' : 'cursor-default',
+              )}
+            >
+              {done && !invalid ? <Check size={14} strokeWidth={3} /> : i + 1}
+            </button>
+            <span
+              className={cn(
+                'mt-2 max-w-[5.5rem] text-center text-[10px] font-semibold uppercase leading-tight tracking-wide transition sm:text-[11px]',
+                invalid ? 'text-red-600' : active ? 'text-brand-ink' : done ? 'text-emerald-700' : 'text-brand-muted',
+              )}
+            >
+              {label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// =========================================================================
+// Paso 1 · Destinatario (item 3 · switch existente ↔ nuevo)
+// =========================================================================
+type DestinoModo = 'existente' | 'nuevo';
+
 function StepDestinatario(props: {
   nombre: string; setNombre: (v: string) => void;
   cuit: string; setCuit: (v: string) => void;
@@ -386,10 +522,12 @@ function StepDestinatario(props: {
   bloque: string; setBloque: (v: string) => void;
   administracionId: string | null; setAdministracionId: (v: string | null) => void;
 }) {
+  const [modo, setModo] = useState<DestinoModo>(props.administracionId ? 'existente' : 'nuevo');
   const [query, setQuery] = useState('');
   const [resultados, setResultados] = useState<AdministracionQuickRow[]>([]);
   const [buscando, setBuscando] = useState(false);
-  const [vinculada, setVinculada] = useState<string | null>(null);
+  // Chip de la administración vinculada: si ya venía una (edición), usamos el nombre.
+  const [vinculada, setVinculada] = useState<string | null>(props.administracionId ? props.nombre || 'Administración vinculada' : null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -416,56 +554,131 @@ function StepDestinatario(props: {
   };
   const desvincular = () => { props.setAdministracionId(null); setVinculada(null); };
 
+  // Al cambiar de modo (switch mutuamente excluyente):
+  //  · → nuevo: suelto la administración linkeada; los datos quedan como texto
+  //    libre editable (útil para "despegar" una admin a destinatario libre).
+  //  · → existente: arranca fresco (limpio nombre/cuit/email/bloque) para forzar
+  //    buscar la administración — si no, quedarían campos OCULTOS con un nombre
+  //    que igual deja avanzar (B#3c).
+  const cambiarModo = (m: DestinoModo) => {
+    if (m === modo) return;
+    setModo(m);
+    setQuery('');
+    setResultados([]);
+    if (m === 'nuevo') {
+      props.setAdministracionId(null);
+      setVinculada(null);
+    } else {
+      desvincular();
+      props.setNombre('');
+      props.setCuit('');
+      props.setEmail('');
+      props.setBloque('');
+    }
+  };
+
   return (
     <div className="max-w-2xl space-y-5">
-      {/* Vínculo opcional a una administración existente */}
-      <div className="rounded-sm border border-slate-200 bg-slate-50/60 p-4">
-        <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-muted">
-          <Link2 size={14} /> Vincular administración (opcional)
-        </div>
-        {vinculada ? (
-          <div className="flex items-center justify-between rounded-sm border border-brand-cyan/30 bg-brand-cyan/5 px-3 py-2">
-            <span className="flex items-center gap-2 text-sm text-brand-ink"><Check size={15} className="text-brand-cyan" /> {vinculada}</span>
-            <button onClick={desvincular} className="text-brand-muted hover:text-brand-ink"><X size={16} /></button>
-          </div>
-        ) : (
-          <div className="relative">
-            <div className="relative">
-              <Search size={15} className="pointer-events-none absolute left-2.5 top-2.5 text-slate-400" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre…" className="pl-8" />
-            </div>
-            {(resultados.length > 0 || buscando) && (
-              <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-sm border border-slate-200 bg-white shadow-lg">
-                {buscando && <div className="px-3 py-2 text-sm text-brand-muted">Buscando…</div>}
-                {resultados.map((a) => (
-                  <button key={a.id} onClick={() => vincular(a)} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-slate-50">
-                    <span className="text-brand-ink">{a.nombre}</span>
-                    {a.cuit && <span className="text-xs text-brand-muted">{a.cuit}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <p className="mt-2 text-xs text-brand-muted">Completa nombre, CUIT y email automáticamente. Podés editarlos igual.</p>
+      {/* Switch de tipo de destinatario (mutuamente excluyente) */}
+      <div className="grid grid-cols-2 gap-2 rounded-sm border border-slate-200 bg-slate-50/60 p-1">
+        <SwitchTab
+          active={modo === 'existente'} onClick={() => cambiarModo('existente')}
+          icon={<Building2 size={16} />} label="Administración existente" hint="Buscar un cliente ya cargado"
+        />
+        <SwitchTab
+          active={modo === 'nuevo'} onClick={() => cambiarModo('nuevo')}
+          icon={<UserPlus size={16} />} label="Nuevo destinatario" hint="Cargar los datos a mano"
+        />
       </div>
 
-      <Field label="Nombre o razón social" required>
-        <Input value={props.nombre} onChange={(e) => props.setNombre(e.target.value)} placeholder="Ej. Administración San Martín" />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="CUIT"><Input value={props.cuit} onChange={(e) => props.setCuit(e.target.value)} placeholder="30-12345678-9" /></Field>
-        <Field label="Email" hint="Necesario para enviar por email"><Input type="email" value={props.email} onChange={(e) => props.setEmail(e.target.value)} placeholder="contacto@…" /></Field>
-      </div>
-      <Field label="Organización / cargo / referencia" hint="Opcional — aparece bajo el nombre en la portada">
-        <Input value={props.bloque} onChange={(e) => props.setBloque(e.target.value)} placeholder="Ej. Administrador de consorcios · Mat. 1234" />
-      </Field>
+      {modo === 'existente' ? (
+        <>
+          {vinculada ? (
+            <div className="flex items-center justify-between rounded-sm border border-brand-cyan/30 bg-brand-cyan/5 px-3 py-2.5">
+              <span className="flex items-center gap-2 text-sm font-medium text-brand-ink">
+                <Check size={16} className="text-brand-cyan" /> {vinculada}
+              </span>
+              <button onClick={desvincular} className="text-brand-muted hover:text-brand-ink" title="Desvincular">
+                <X size={16} />
+              </button>
+            </div>
+          ) : (
+            <div className="relative">
+              <div className="relative">
+                <Search size={15} className="pointer-events-none absolute left-2.5 top-2.5 text-slate-400" />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar administración por nombre…" className="pl-8" />
+              </div>
+              {(resultados.length > 0 || buscando) && (
+                <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-sm border border-slate-200 bg-white shadow-lg">
+                  {buscando && <div className="px-3 py-2 text-sm text-brand-muted">Buscando…</div>}
+                  {resultados.map((a) => (
+                    <button key={a.id} onClick={() => vincular(a)} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-slate-50">
+                      <span className="text-brand-ink">{a.nombre}</span>
+                      {a.cuit && <span className="text-xs text-brand-muted">{a.cuit}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 text-xs text-brand-muted">Autocompleta nombre, CUIT y email. Podés editarlos igual.</p>
+            </div>
+          )}
+
+          {/* Datos del destinatario (editables aunque venga de una administración) */}
+          {vinculada && (
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Nombre o razón social" required>
+                  <Input value={props.nombre} onChange={(e) => props.setNombre(e.target.value)} />
+                </Field>
+                <Field label="CUIT"><Input value={props.cuit} onChange={(e) => props.setCuit(e.target.value)} placeholder="30-12345678-9" /></Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Email" hint="Necesario para enviar por email"><Input type="email" value={props.email} onChange={(e) => props.setEmail(e.target.value)} placeholder="contacto@…" /></Field>
+                <Field label="Organización / cargo / referencia" hint="Opcional — aparece bajo el nombre"><Input value={props.bloque} onChange={(e) => props.setBloque(e.target.value)} placeholder="Administrador · Mat. 1234" /></Field>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="space-y-5">
+          <Field label="Nombre o razón social" required>
+            <Input value={props.nombre} onChange={(e) => props.setNombre(e.target.value)} placeholder="Ej. Administración San Martín" />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="CUIT"><Input value={props.cuit} onChange={(e) => props.setCuit(e.target.value)} placeholder="30-12345678-9" /></Field>
+            <Field label="Email" hint="Necesario para enviar por email"><Input type="email" value={props.email} onChange={(e) => props.setEmail(e.target.value)} placeholder="contacto@…" /></Field>
+          </div>
+          <Field label="Organización / cargo / referencia" hint="Opcional — aparece bajo el nombre en la portada">
+            <Input value={props.bloque} onChange={(e) => props.setBloque(e.target.value)} placeholder="Ej. Administrador de consorcios · Mat. 1234" />
+          </Field>
+        </div>
+      )}
     </div>
   );
 }
 
+function SwitchTab(props: { active: boolean; onClick: () => void; icon: ReactNode; label: string; hint: string }) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      aria-pressed={props.active}
+      className={cn(
+        'flex items-start gap-2.5 rounded-sm px-3 py-2.5 text-left transition',
+        props.active ? 'bg-white text-brand-ink ring-1 ring-brand-cyan/40 shadow-sm' : 'text-brand-muted hover:bg-white/60',
+      )}
+    >
+      <span className={cn('mt-0.5 shrink-0', props.active ? 'text-brand-cyan' : 'text-slate-400')}>{props.icon}</span>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold">{props.label}</span>
+        <span className="block text-xs text-brand-muted">{props.hint}</span>
+      </span>
+    </button>
+  );
+}
+
 // =========================================================================
-// Paso 2 · Servicios
+// Paso 2 · Servicios (item 7 · íconos lucide)
 // =========================================================================
 function StepServicios(props: {
   catalogo: ServicioListItem[];
@@ -509,14 +722,18 @@ function StepServicios(props: {
               <div className="space-y-1.5">
                 {items.map((s) => {
                   const added = agregados.has(s.id);
+                  const Icon = iconForServicio(s);
                   return (
                     <button
                       key={s.id}
                       onClick={() => !added && agregar(s)}
                       disabled={added}
-                      className={`flex w-full items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left transition ${added ? 'border-emerald-200 bg-emerald-50/60 cursor-default' : 'border-slate-200 bg-white hover:border-brand-cyan/50 hover:bg-brand-cyan/5'}`}
+                      className={`flex w-full items-center gap-2.5 rounded-sm border px-3 py-2 text-left transition ${added ? 'border-emerald-200 bg-emerald-50/60 cursor-default' : 'border-slate-200 bg-white hover:border-brand-cyan/50 hover:bg-brand-cyan/5'}`}
                     >
-                      <div className="min-w-0">
+                      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-sm ${added ? 'bg-emerald-100 text-emerald-600' : 'bg-brand-cyan/10 text-brand-cyan'}`}>
+                        <Icon size={16} />
+                      </span>
+                      <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-brand-ink">{s.nombre}</div>
                         <div className="text-xs tabular-nums text-brand-muted">{fmtMoney(Number(s.precio_publico ?? 0))}</div>
                       </div>
@@ -553,14 +770,26 @@ function StepServicios(props: {
 
 function LineaEditor(props: { linea: PresupuestoLinea; onPatch: (p: Partial<PresupuestoLinea>) => void; onRemove: () => void }) {
   const { linea: l, onPatch, onRemove } = props;
+  const Icon = iconForServicio(l);
+
+  // Item 6 · bullets de "Qué incluye" editables (agregar / editar / quitar).
+  const setBullet = (i: number, v: string) => onPatch({ incluye: l.incluye.map((b, j) => (j === i ? v : b)) });
+  const addBullet = () => onPatch({ incluye: [...l.incluye, ''], mostrar_incluye: true });
+  const delBullet = (i: number) => onPatch({ incluye: l.incluye.filter((_, j) => j !== i) });
+
   return (
     <div className="rounded-sm border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-muted">{l.categoria}</div>
-          <div className="font-medium text-brand-ink">{l.nombre}</div>
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-sm bg-brand-cyan/10 text-brand-cyan">
+            <Icon size={16} />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-muted">{l.categoria}</div>
+            <div className="font-medium text-brand-ink">{l.nombre}</div>
+          </div>
         </div>
-        <button onClick={onRemove} className="shrink-0 text-slate-400 hover:text-red-500"><Trash2 size={16} /></button>
+        <button onClick={onRemove} className="shrink-0 text-slate-400 hover:text-red-500" title="Quitar servicio"><Trash2 size={16} /></button>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3">
@@ -588,18 +817,40 @@ function LineaEditor(props: { linea: PresupuestoLinea; onPatch: (p: Partial<Pres
         <Textarea value={l.resumen} maxLength={500} onChange={(e) => onPatch({ resumen: e.target.value })} rows={2} placeholder="Texto de venta de este servicio…" />
       </Field>
 
-      {l.incluye.length > 0 && (
-        <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-brand-ink">
-          <input type="checkbox" checked={l.mostrar_incluye} onChange={(e) => onPatch({ mostrar_incluye: e.target.checked })} className="accent-brand-cyan" />
-          Mostrar "Qué incluye" ({l.incluye.length} ítems)
-        </label>
-      )}
+      {/* Item 6 · "Qué incluye": ojito (mostrar/ocultar) + bullets editables */}
+      <div className="mt-3 rounded-sm border border-slate-100 bg-slate-50/50 p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wide text-brand-muted">Qué incluye</span>
+          <Tooltip label={l.mostrar_incluye ? 'Se muestra en el PDF' : 'Oculto en el PDF'} side="left">
+            <button
+              type="button"
+              onClick={() => onPatch({ mostrar_incluye: !l.mostrar_incluye })}
+              className={cn('flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium transition', l.mostrar_incluye ? 'text-brand-cyan hover:bg-brand-cyan/10' : 'text-slate-400 hover:bg-slate-100')}
+            >
+              {l.mostrar_incluye ? <Eye size={14} /> : <EyeOff size={14} />}
+              {l.mostrar_incluye ? 'Visible' : 'Oculto'}
+            </button>
+          </Tooltip>
+        </div>
+        <div className={cn('mt-2 space-y-1.5', !l.mostrar_incluye && 'opacity-50')}>
+          {l.incluye.map((b, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 shrink-0 rotate-45 bg-brand-teal" />
+              <Input value={b} maxLength={140} onChange={(e) => setBullet(i, e.target.value)} className="py-1.5 text-sm" placeholder="Ítem incluido…" />
+              <button type="button" onClick={() => delBullet(i)} className="shrink-0 text-slate-400 hover:text-red-500" title="Quitar ítem"><X size={14} /></button>
+            </div>
+          ))}
+          <button type="button" onClick={addBullet} className="mt-1 flex items-center gap-1 text-xs font-medium text-brand-cyan hover:underline">
+            <Plus size={13} /> Agregar ítem
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
 // =========================================================================
-// Paso 3 · Condiciones
+// Paso 3 · Condiciones (+ item 5 · secciones de presentación)
 // =========================================================================
 function StepCondiciones(props: {
   mensaje: string; setMensaje: (v: string) => void;
@@ -608,67 +859,148 @@ function StepCondiciones(props: {
   descuentoModo: DescuentoModo; setDescuentoModo: (v: DescuentoModo) => void;
   descuentoValor: number; setDescuentoValor: (v: number) => void;
   notas: string; setNotas: (v: string) => void;
+  secciones: PresupuestoSecciones;
+  patchSeccion: (key: keyof PresupuestoSecciones, p: Partial<PresupuestoSeccion>) => void;
   snapshot: PresupuestoSnapshot;
 }) {
   const p = props;
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="space-y-5">
-        <Field label="Mensaje de portada" hint="Breve presentación — aparece en la portada del PDF">
-          <Textarea value={p.mensaje} maxLength={600} onChange={(e) => p.setMensaje(e.target.value)} rows={4} placeholder="Estimado/a: a continuación le acercamos nuestra propuesta de servicios…" />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Validez (días)">
-            <Input type="number" min={0} value={p.validezDias ?? ''} onChange={(e) => p.setValidezDias(e.target.value === '' ? null : Math.max(0, Number(e.target.value)))} placeholder="15" className="tabular-nums" />
+    <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-5">
+          <Field label="Mensaje de portada" hint="Breve presentación — aparece en la portada del PDF">
+            <Textarea value={p.mensaje} maxLength={600} onChange={(e) => p.setMensaje(e.target.value)} rows={4} placeholder="Estimado/a: a continuación le acercamos nuestra propuesta de servicios…" />
           </Field>
-          <Field label="Forma de pago">
-            <Input value={p.formaPago} onChange={(e) => p.setFormaPago(e.target.value)} placeholder="Transferencia / efectivo" />
-          </Field>
-        </div>
-        <Field label="Notas adicionales" hint="Opcional — aparece en el resumen">
-          <Textarea value={p.notas} onChange={(e) => p.setNotas(e.target.value)} rows={3} />
-        </Field>
-      </div>
-
-      <div className="space-y-5">
-        <div className="rounded-sm border border-slate-200 bg-white p-4">
-          <Field label="Descuento">
-            <Select value={p.descuentoModo} onChange={(e) => p.setDescuentoModo(e.target.value as DescuentoModo)}>
-              <option value="none">Sin descuento</option>
-              <option value="porcentaje">Porcentaje (%)</option>
-              <option value="monto">Monto fijo ($)</option>
-            </Select>
-          </Field>
-          {p.descuentoModo !== 'none' && (
-            <Field label={p.descuentoModo === 'porcentaje' ? 'Porcentaje' : 'Monto'} className="mt-3">
-              <Input
-                type="number"
-                min={0}
-                max={p.descuentoModo === 'porcentaje' ? 100 : undefined}
-                value={p.descuentoValor}
-                onChange={(e) => {
-                  const n = Math.max(0, Number(e.target.value) || 0);
-                  p.setDescuentoValor(p.descuentoModo === 'porcentaje' ? Math.min(100, n) : n);
-                }}
-                className="tabular-nums"
-              />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Validez (días)">
+              <Input type="number" min={0} value={p.validezDias ?? ''} onChange={(e) => p.setValidezDias(e.target.value === '' ? null : Math.max(0, Number(e.target.value)))} placeholder="15" className="tabular-nums" />
             </Field>
-          )}
+            <Field label="Forma de pago">
+              <Input value={p.formaPago} maxLength={120} onChange={(e) => p.setFormaPago(e.target.value)} placeholder="Transferencia / efectivo" />
+            </Field>
+          </div>
+          <Field label="Notas adicionales" hint="Opcional — aparece en el resumen">
+            {/* maxLength acota el bloque de totales del PDF (C-H2) para que notas
+                largas no derramen la página. */}
+            <Textarea value={p.notas} maxLength={800} onChange={(e) => p.setNotas(e.target.value)} rows={3} />
+          </Field>
         </div>
 
-        <div className="rounded-sm border border-slate-200 bg-slate-50/60 p-4">
-          <div className="space-y-1.5 text-sm">
-            <div className="flex justify-between text-brand-ink"><span>Subtotal</span><span className="tabular-nums">{fmtMoney(p.snapshot.subtotal)}</span></div>
-            {p.snapshot.descuento_calculado > 0 && (
-              <div className="flex justify-between text-brand-teal"><span>Descuento</span><span className="tabular-nums">− {fmtMoney(p.snapshot.descuento_calculado)}</span></div>
+        <div className="space-y-5">
+          <div className="rounded-sm border border-slate-200 bg-white p-4">
+            <Field label="Descuento">
+              <Select value={p.descuentoModo} onChange={(e) => p.setDescuentoModo(e.target.value as DescuentoModo)}>
+                <option value="none">Sin descuento</option>
+                <option value="porcentaje">Porcentaje (%)</option>
+                <option value="monto">Monto fijo ($)</option>
+              </Select>
+            </Field>
+            {p.descuentoModo !== 'none' && (
+              <Field label={p.descuentoModo === 'porcentaje' ? 'Porcentaje' : 'Monto'} className="mt-3">
+                <Input
+                  type="number"
+                  min={0}
+                  max={p.descuentoModo === 'porcentaje' ? 100 : undefined}
+                  value={p.descuentoValor}
+                  onChange={(e) => {
+                    const n = Math.max(0, Number(e.target.value) || 0);
+                    p.setDescuentoValor(p.descuentoModo === 'porcentaje' ? Math.min(100, n) : n);
+                  }}
+                  className="tabular-nums"
+                />
+              </Field>
             )}
-            <div className="flex justify-between border-t border-slate-200 pt-2 font-display text-lg font-bold text-brand-ink">
-              <span className="uppercase tracking-wide">Total</span><span className="tabular-nums">{fmtMoney(p.snapshot.total)}</span>
-            </div>
           </div>
-          <p className="mt-3 text-xs text-brand-muted">Valores netos. Comprobante simple (tipo X) · no discrimina IVA.</p>
+
+          <div className="rounded-sm border border-slate-200 bg-slate-50/60 p-4">
+            <div className="space-y-1.5 text-sm">
+              <div className="flex justify-between text-brand-ink"><span>Subtotal</span><span className="tabular-nums">{fmtMoney(p.snapshot.subtotal)}</span></div>
+              {p.snapshot.descuento_calculado > 0 && (
+                <div className="flex justify-between text-brand-teal"><span>Descuento</span><span className="tabular-nums">− {fmtMoney(p.snapshot.descuento_calculado)}</span></div>
+              )}
+              <div className="flex justify-between border-t border-slate-200 pt-2 font-display text-lg font-bold text-brand-ink">
+                <span className="uppercase tracking-wide">Total</span><span className="tabular-nums">{fmtMoney(p.snapshot.total)}</span>
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-brand-muted">Valores netos. Comprobante simple (tipo X) · no discrimina IVA.</p>
+          </div>
         </div>
       </div>
+
+      {/* Item 5 · Secciones de presentación */}
+      <div>
+        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-brand-muted">Secciones de presentación</h3>
+        <p className="mb-3 text-xs text-brand-muted">
+          Texto institucional editable. El ojito define si va en el PDF; podés ubicar cada sección al principio o al final del documento.
+        </p>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <SeccionEditor seccion={p.secciones.quienes_somos} onChange={(c) => p.patchSeccion('quienes_somos', c)} />
+          <SeccionEditor seccion={p.secciones.beneficios} onChange={(c) => p.patchSeccion('beneficios', c)} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SeccionEditor(props: { seccion: PresupuestoSeccion; onChange: (p: Partial<PresupuestoSeccion>) => void }) {
+  const { seccion: s, onChange } = props;
+  return (
+    <div className={cn('rounded-sm border p-4 transition', s.visible ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50/70')}>
+      <div className="flex items-center justify-between gap-2">
+        <Input
+          value={s.titulo}
+          maxLength={60}
+          onChange={(e) => onChange({ titulo: e.target.value })}
+          className="py-1.5 font-semibold text-brand-ink"
+          placeholder="Título de la sección"
+        />
+        <Tooltip label={s.visible ? 'Se incluye en el PDF' : 'No se incluye en el PDF'} side="left">
+          <button
+            type="button"
+            onClick={() => onChange({ visible: !s.visible })}
+            className={cn('shrink-0 rounded-sm p-1.5 transition', s.visible ? 'text-brand-cyan hover:bg-brand-cyan/10' : 'text-slate-400 hover:bg-slate-100')}
+          >
+            {s.visible ? <Eye size={16} /> : <EyeOff size={16} />}
+          </button>
+        </Tooltip>
+      </div>
+
+      <div className="mt-3 flex items-center gap-1.5">
+        <GripVertical size={13} className="text-slate-400" />
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-brand-muted">Ubicación</span>
+        <div className="ml-auto grid grid-cols-2 gap-1 rounded-sm border border-slate-200 p-0.5">
+          {(['inicio', 'final'] as SeccionPosicion[]).map((pos) => (
+            <button
+              key={pos}
+              type="button"
+              onClick={() => onChange({ posicion: pos })}
+              className={cn(
+                'rounded-sm px-2.5 py-1 text-xs font-medium transition',
+                s.posicion === pos ? 'bg-brand-cyan text-white' : 'text-brand-muted hover:bg-slate-100',
+              )}
+            >
+              {pos === 'inicio' ? 'Al principio' : 'Al final'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Textarea
+        value={s.texto}
+        maxLength={SECCION_MAXLEN}
+        onChange={(e) => onChange({ texto: e.target.value })}
+        rows={7}
+        className={cn('mt-3', !s.visible && 'opacity-60')}
+        placeholder="Texto de la sección…"
+      />
+      <p className="mt-1.5 text-[11px] text-brand-muted">
+        Tip: las líneas que arranquen con «- » se muestran como viñetas. {s.texto.length}/{SECCION_MAXLEN}
+      </p>
+      {s.visible && !s.texto.trim() && (
+        <p className="mt-1.5 flex items-center gap-1 text-[11px] text-amber-600">
+          <Info size={12} /> Sin texto no aparece en el PDF, aunque esté activada.
+        </p>
+      )}
     </div>
   );
 }

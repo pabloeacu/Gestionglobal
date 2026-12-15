@@ -7845,3 +7845,46 @@ obligación", commit 78c054c).
   invariante de no-doble-conteo.
 - **Fecha / módulo:** 2026-12-14 · DGG-280 (Partners / Finanzas) · `ObligacionesPage.tsx`
   (sólo aviso UI; backend intacto).
+
+---
+
+## E-GG-340 · Wizard de Presupuestos: doble scroll + caminos de overflow del render (hardening de auditoría §6)
+
+- **Síntoma:** al retocar el Wizard de Presupuestos (DGG-282, 8 pedidos de Pablo), la doble
+  auditoría §6 (3 agentes REVISAR) destapó, sin críticos, varios huecos menores que —de no
+  cerrarse— se verían mal en producción: (a) **doble scroll** — el contenedor de alto fijo del
+  wizard usaba `h-[calc(100dvh-8rem)]` y restaba sólo topbar + `py-8` de `<main>`, ignorando el
+  `<footer>` institucional (~2.5rem), el `<HealthFlowsBanner>` condicional y la safe-area iOS del
+  `GerenciaLayout` → la columna `min-h-screen` superaba 100vh y aparecía un scroll externo de
+  ~2.5rem conviviendo con el interno, con el footer Atrás/Siguiente no del todo a ras; (b) **notas
+  / forma_pago sin `maxLength`** → único bloque sin cota que alimenta el "Resumen de la propuesta"
+  del PDF; combinado con el packer greedy (que coloca un bloque aunque supere `PACK_AVAIL` si la
+  página está vacía) podía **derramar** el bloque de totales sobre el pie; (c) sección de
+  presentación con **ojito activo pero texto vacío**: el render la excluye (`texto.trim()`) pero
+  el tooltip decía "se incluye en el PDF" (incoherencia aviso↔display, §6-e); (d) **switch de
+  destinatario**: al pasar a "nuevo" quedaba el state `vinculada` colgado, y en "existente" sin
+  vincular se podía avanzar con un `destNombre` previo **oculto**; (e) **mensaje de portada** largo
+  (hasta 600 chars) podía colisionar con las tarjetas de metadatos ancladas abajo.
+- **Causa raíz:** el alto fijo se calculó contra constantes del layout (8rem) sin contemplar todo
+  el "cromo" variable de `GerenciaLayout` (footer + banner + safe-area). Los campos de condiciones
+  se agregaron sin `maxLength` cuando TODO el resto del wizard sí los tiene (mensaje 600, resumen
+  500, bullets 140, titulo 60, texto 1600). El filtro de secciones (`visible && texto.trim()`) es
+  correcto pero no se reflejaba en el aviso del editor.
+- **Fix (todo frontend, in-chunk):** (a) alto **medido en runtime** — ref + `useLayoutEffect` que
+  toma `getBoundingClientRect().top` (captura topbar+banner+safe-area, todo lo de ARRIBA) y reserva
+  el footer institucional abajo → `height = innerHeight − top − 56`, recalculado en `resize`; body
+  `min-h-0 overflow-y-auto`, footer `flex-none` a ras, sin doble scroll; (b) `maxLength` 800 a
+  `notas` y 120 a `forma_pago`; (c) aviso ámbar en el editor cuando `visible && !texto.trim()`;
+  (d) `cambiarModo` limpia `vinculada` al ir a "nuevo" y limpia nombre/cuit/email/bloque al ir a
+  "existente" (fuerza buscar la administración, sin nombre oculto que deje avanzar); (e)
+  `-webkit-line-clamp:6` en el mensaje de portada (no colisiona con las tarjetas).
+- **Prevención:** (1) todo alto "fijo a viewport" dentro de `GerenciaLayout` debe medirse en
+  runtime o restar TODO el cromo (topbar+banner+main-py+footer+safe-area), nunca sólo una parte;
+  (2) todo campo de texto libre que alimente el PDF necesita `maxLength` (invariante: ningún bloque
+  del render supera `PACK_AVAIL`); (3) coherencia aviso↔display (§6-e): si una condición excluye un
+  elemento del render, el control que lo activa debe avisarlo.
+- **Verificación:** build limpio (tsc+vite); EJERCITAR e2e en BD (`presupuesto_recalc_snapshot` +
+  `presupuesto_crear` con rollback) confirmó que `secciones` + `incluye` editado persisten vía el
+  merge `||` del server y los totales dan bien; prueba en vivo en Vercel (desktop + 360px).
+- **Fecha / módulo:** 2026-12-14 · DGG-282 (Presupuestos) · `PresupuestoWizardPage.tsx`,
+  `presupuestoRender.ts`, `servicioIconos.ts`, `narrativas.ts` (nuevos), `api/presupuestos.ts`.

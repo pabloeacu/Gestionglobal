@@ -9781,3 +9781,25 @@ server-side correcto) OK. Doble auditoría §6 (3 agentes REVISAR + EJERCITAR e2
 seguridad**, hallazgos consolidados y **todos fixeados en el chunk** (E-GG-336: clamp %, coherencia
 estado↔envío, topes de alto, margen de empaque, índices FK, menores). Build limpio + QA en vivo en
 Vercel. Ver `project_presupuestos_wizard` en memoria.
+
+**Addendum 2026-12-14 — 8 retoques UX/render (Pablo lo vio en vivo).** Chunk 100% FRONTEND, cero
+migración: **las secciones nuevas viajan DENTRO del `snapshot jsonb`** (clave `secciones`), no como
+columnas/params — el server mergea con `||` y las preserva intactas (verificado e2e por SQL), así se
+evita de raíz el riesgo R16 de overloads. Los 8: (1) **alto fijo** del wizard medido en runtime
+(ref + `getBoundingClientRect().top`, reserva el footer institucional) → body scrolleable + footer
+pinneado sin doble scroll; (2) **stepper con línea conectora** entre nodos; (3) Destinatario =
+**switch mutuamente excluyente** existente↔nuevo; (4) "Siguiente" **bloqueado** sin destinatario
+(Tooltip + aviso); (5) secciones **"Quiénes somos" / "Beneficios"** editables con **ojito** y
+**posición inicio/final independiente** (default QS inicio, Beneficios final), congeladas en el
+snapshot y renderizadas como bloques empaquetados por `composePages`; (6) **"Qué incluye" editable**
+(bullets) + ojito; (7) **ícono lucide por servicio**; (8) **portada rediseñada** (logo grande, 50/50,
+tarjetas de metadatos). **Decisiones:** (a) **secciones en el snapshot, no en columnas** — son datos
+de presentación congelados por presupuesto, no entidades consultables; (b) **ícono por servicio =
+resolver en el front** (`lib/servicioIconos.ts`, por código + fallback por modalidad), NO columna
+`servicios.icono` — es presentación, aditivo y sin tocar el form de servicios (si se quisiera
+editable por gerencia, se migra después); (c) **texto prototipo de las secciones = constante front**
+(`lib/narrativas.ts`), editable por presupuesto (cada uno congela su copia); (d) **A#12** — re-editar
+un presupuesto EMITIDO pre-feature hornea las secciones default en su snapshot congelado: se asume
+(inocuo, 0 presupuestos existentes; además nulea el PDF para regenerar). §6: 3 agentes REVISAR → 0
+críticos; menores fixeados in-chunk (E-GG-340: double-scroll, maxLength notas/forma_pago, aviso↔
+display de sección vacía, switch destinatario, clamp de portada, dead-code).

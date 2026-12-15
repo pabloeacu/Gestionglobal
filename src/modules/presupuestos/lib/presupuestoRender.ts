@@ -17,7 +17,9 @@
 
 import jsPDF from 'jspdf';
 import { toPng } from 'html-to-image';
-import type { Presupuesto, PresupuestoLinea, PresupuestoSnapshot } from '@/services/api/presupuestos';
+import type {
+  Presupuesto, PresupuestoLinea, PresupuestoSnapshot, PresupuestoSeccion,
+} from '@/services/api/presupuestos';
 
 export const PW = 794; // A4 @ 96dpi
 export const PH = 1123;
@@ -73,6 +75,75 @@ function escapeHtml(s: string): string {
 }
 function nl2br(s: string): string {
   return escapeHtml(s).replace(/\r?\n/g, '<br/>');
+}
+
+// Renderiza un cuerpo de texto a prosa premium: párrafos + listas de bullets.
+// Las líneas que arrancan con "- ", "• " o "* " se agrupan como bullets (con el
+// marcador diamante de marca); el resto son párrafos. Línea en blanco = corte.
+function proseHtml(texto: string): string {
+  const lines = String(texto ?? '').split(/\r?\n/);
+  const out: string[] = [];
+  let bullets: string[] = [];
+  let para: string[] = [];
+  const flushPara = () => {
+    if (para.length) {
+      out.push(
+        `<div style="font-size:12.5px;line-height:1.62;color:${INK};margin:0 0 9px">${escapeHtml(para.join(' '))}</div>`,
+      );
+      para = [];
+    }
+  };
+  const flushBullets = () => {
+    if (bullets.length) {
+      out.push(
+        `<div style="display:flex;flex-direction:column;gap:8px;margin:2px 0 10px">${bullets
+          .map(
+            (b) =>
+              `<div style="display:flex;gap:10px;align-items:flex-start">
+                 <span style="flex:0 0 auto;width:7px;height:7px;margin-top:5px;background:${TEAL};transform:rotate(45deg)"></span>
+                 <span style="font-size:12.5px;line-height:1.5;color:${INK}">${escapeHtml(b)}</span>
+               </div>`,
+          )
+          .join('')}</div>`,
+      );
+      bullets = [];
+    }
+  };
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (t === '') {
+      flushPara();
+      flushBullets();
+      continue;
+    }
+    const m = t.match(/^[-•*]\s+(.*)$/);
+    if (m) {
+      flushPara();
+      bullets.push(m[1]!);
+    } else {
+      flushBullets();
+      para.push(t);
+    }
+  }
+  flushPara();
+  flushBullets();
+  return out.join('');
+}
+
+// Bloque de una sección de presentación (Quiénes somos / Beneficios). Se mide y
+// empaqueta como una ficha más (corte determinístico, nunca a media sección).
+function seccionHtml(s: PresupuestoSeccion, index: number): string {
+  const cuerpo = proseHtml(s.texto);
+  return `
+  <div data-seccion="${index}" style="position:relative;background:#fff;border:1px solid ${BORDER};border-top:3px solid ${TEAL};
+       clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);padding:20px 24px 22px;box-sizing:border-box">
+    ${triangles(96, CYAN, [0.08, 0.06, 0.04, 0.06, 0.03], 'top:-10px;right:-6px')}
+    <div style="position:relative">
+      <div style="font-size:19px;font-weight:800;letter-spacing:.3px;color:${NAVY};line-height:1.2">${escapeHtml(s.titulo)}</div>
+      <div style="margin-top:6px;width:48px;height:3px;background:${CYAN}"></div>
+      <div style="margin-top:14px">${cuerpo}</div>
+    </div>
+  </div>`;
 }
 
 // Cluster triangular de marca (TrianglesAccent · viewBox 0 0 200 200).
@@ -242,53 +313,77 @@ function totalsHtml(snap: PresupuestoSnapshot, doc: PresupuestoDocData): string 
 // Portada (página 1, A4 completa)
 // --------------------------------------------------------------------------
 function coverHtml(doc: PresupuestoDocData, logoWhite: string | null, pageTotal: number): string {
-  const topH = Math.round(PH * 0.56);
+  const topH = Math.round(PH * 0.5); // 50/50 → ni carátula vacía ni banda sobrante
   const serviciosN = doc.snapshot.lineas.length;
-  const destBloque = doc.dest_bloque ? `<div style="font-size:13px;color:${SLATE};margin-top:3px">${escapeHtml(doc.dest_bloque)}</div>` : '';
-  const destCuit = doc.dest_cuit ? `<div style="font-size:12px;color:${SLATE};margin-top:6px">CUIT ${escapeHtml(doc.dest_cuit)}</div>` : '';
-  const destEmail = doc.dest_email ? `<div style="font-size:12px;color:${SLATE};margin-top:2px">${escapeHtml(doc.dest_email)}</div>` : '';
-  const mensaje = doc.snapshot.mensaje
-    ? `<div style="margin-top:20px;font-size:13.5px;line-height:1.65;color:${INK};white-space:pre-line;max-width:560px">${nl2br(doc.snapshot.mensaje)}</div>`
+  const destBloque = doc.dest_bloque ? `<div style="font-size:13.5px;color:${SLATE};margin-top:4px">${escapeHtml(doc.dest_bloque)}</div>` : '';
+  const destMeta = [
+    doc.dest_cuit ? `CUIT ${escapeHtml(doc.dest_cuit)}` : null,
+    doc.dest_email ? escapeHtml(doc.dest_email) : null,
+  ].filter(Boolean);
+  const destMetaHtml = destMeta.length
+    ? `<div style="margin-top:8px;font-size:12.5px;color:${SLATE};display:flex;gap:16px;flex-wrap:wrap">${destMeta
+        .map((m) => `<span>${m}</span>`)
+        .join('')}</div>`
     : '';
+  // Clamp a 6 líneas (C-H3): evita que un mensaje largo (hasta 600 chars) se
+  // derrame sobre las tarjetas de metadatos ancladas abajo.
+  const mensaje = doc.snapshot.mensaje
+    ? `<div style="margin-top:16px;font-size:13.5px;line-height:1.65;color:${INK};white-space:pre-line;max-width:600px;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${nl2br(doc.snapshot.mensaje)}</div>`
+    : '';
+  // Logo MÁS grande (item 8): 78px de alto, con tagline de marca debajo.
   const logo = logoWhite
-    ? `<img src="${logoWhite}" style="height:48px;max-width:300px;object-fit:contain;display:block" />`
-    : `<div style="font-size:26px;font-weight:800;letter-spacing:1px;color:#fff">Gestión Global</div>`;
+    ? `<img src="${logoWhite}" style="height:78px;max-width:380px;object-fit:contain;object-position:left;display:block" />`
+    : `<div style="font-size:40px;font-weight:800;letter-spacing:1px;color:#fff">Gestión Global</div>`;
+
+  // Tarjetas de metadatos (llenan la mitad inferior con info, no aire).
+  const validez = doc.snapshot.validez_dias && doc.snapshot.validez_dias > 0 ? doc.snapshot.validez_dias : null;
+  const cards = [
+    { k: 'Número', v: escapeHtml(doc.numero) },
+    { k: 'Fecha', v: fechaLargaEs(doc.fecha) },
+    { k: 'Servicios', v: `${serviciosN} ${serviciosN === 1 ? 'servicio' : 'servicios'}` },
+    validez ? { k: 'Validez', v: `${validez} días` } : null,
+  ].filter(Boolean) as Array<{ k: string; v: string }>;
+  const cardsHtml = cards
+    .map(
+      (c) =>
+        `<div style="flex:1 1 0;min-width:0;background:${PAPER};border:1px solid ${BORDER};
+            clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%);padding:12px 14px">
+           <div style="font-size:9.5px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${CYAN}">${c.k}</div>
+           <div style="margin-top:4px;font-size:13px;font-weight:600;color:${NAVY};font-variant-numeric:tabular-nums;line-height:1.25">${c.v}</div>
+         </div>`,
+    )
+    .join('');
 
   return `
   <div id="page" style="width:${PW}px;height:${PH}px;background:#fff;position:relative;overflow:hidden;font-family:${FONT};color:${INK}">
     <!-- mitad superior navy -->
-    <div style="position:absolute;top:0;left:0;width:${PW}px;height:${topH}px;overflow:hidden;background:linear-gradient(135deg,${NAVY} 0%,#0e2a44 55%,${TEAL} 140%)">
-      ${triangles(340, '#ffffff', [0.08, 0.06, 0.045, 0.07, 0.03], 'top:-40px;right:-50px')}
-      ${triangles(190, CYAN, [0.22, 0.15, 0.1, 0.16, 0.08], `bottom:40px;left:${PADX}px`)}
-      <div style="position:absolute;top:56px;left:${PADX}px;right:${PADX}px">${logo}</div>
-      <div style="position:absolute;left:${PADX}px;bottom:118px;right:${PADX}px">
+    <div style="position:absolute;top:0;left:0;width:${PW}px;height:${topH}px;overflow:hidden;background:linear-gradient(135deg,${NAVY} 0%,#0e2a44 55%,${TEAL} 150%)">
+      ${triangles(360, '#ffffff', [0.08, 0.06, 0.045, 0.07, 0.03], 'top:-44px;right:-56px')}
+      ${triangles(200, CYAN, [0.2, 0.14, 0.09, 0.15, 0.07], `bottom:34px;left:${PADX}px`)}
+      <div style="position:absolute;top:60px;left:${PADX}px;right:${PADX}px">
+        ${logo}
+        <div style="margin-top:14px;font-size:12px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#9cc7e4">Servicios para administradores de consorcios</div>
+      </div>
+      <div style="position:absolute;left:${PADX}px;bottom:54px;right:${PADX}px">
         <div style="font-size:13px;font-weight:700;letter-spacing:5px;text-transform:uppercase;color:${CYAN}">Propuesta comercial</div>
-        <div style="margin-top:8px;font-size:58px;font-weight:800;letter-spacing:3px;text-transform:uppercase;color:#fff;line-height:1">Presupuesto</div>
-      </div>
-      <div style="position:absolute;left:${PADX}px;bottom:52px;right:${PADX}px;display:flex;gap:40px;align-items:flex-end">
-        <div>
-          <div style="font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:#9cc7e4">Número</div>
-          <div style="font-size:20px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums">${escapeHtml(doc.numero)}</div>
-        </div>
-        <div>
-          <div style="font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:#9cc7e4">Fecha</div>
-          <div style="font-size:15px;font-weight:600;color:#fff">${fechaLargaEs(doc.fecha)}</div>
-        </div>
-        <div>
-          <div style="font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:#9cc7e4">Servicios</div>
-          <div style="font-size:15px;font-weight:600;color:#fff">${serviciosN} ${serviciosN === 1 ? 'servicio' : 'servicios'}</div>
-        </div>
+        <div style="margin-top:10px;font-size:62px;font-weight:800;letter-spacing:3px;text-transform:uppercase;color:#fff;line-height:1">Presupuesto</div>
       </div>
     </div>
-    <!-- mitad inferior clara -->
-    <div style="position:absolute;top:${topH}px;left:0;width:${PW}px;height:${PH - topH}px;background:#fff;padding:48px ${PADX}px 0;box-sizing:border-box">
-      <div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${CYAN}">Preparado para</div>
-      <div style="margin-top:8px;font-size:24px;font-weight:700;color:${NAVY};line-height:1.2">${escapeHtml(doc.dest_nombre)}</div>
-      ${destBloque}${destCuit}${destEmail}
-      ${mensaje}
-    </div>
-    <!-- bandas de marca -->
+    <!-- banda de marca -->
     <div style="position:absolute;top:${topH - 6}px;left:0;width:${PW}px;height:6px;background:linear-gradient(90deg,${CYAN} 0%,${CYAN} 55%,${TEAL} 100%)"></div>
+    <!-- mitad inferior clara -->
+    <div style="position:absolute;top:${topH}px;left:0;width:${PW}px;height:${PH - topH}px;background:#fff;overflow:hidden">
+      ${triangles(230, TEAL, [0.06, 0.05, 0.035, 0.05, 0.03], `bottom:52px;right:-30px`)}
+      <div style="position:absolute;top:44px;left:${PADX}px;right:${PADX}px">
+        <div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${CYAN}">Preparado para</div>
+        <div style="margin-top:8px;font-size:26px;font-weight:800;color:${NAVY};line-height:1.2">${escapeHtml(doc.dest_nombre)}</div>
+        ${destBloque}${destMetaHtml}
+        ${mensaje}
+      </div>
+      <!-- tarjetas de metadatos, ancladas sobre el pie -->
+      <div style="position:absolute;left:${PADX}px;right:${PADX}px;bottom:62px;display:flex;gap:12px">${cardsHtml}</div>
+    </div>
+    <!-- pie -->
     <div style="position:absolute;bottom:0;left:0;width:${PW}px;height:40px;background:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 ${PADX}px;box-sizing:border-box">
       <span style="font-size:9.5px;color:#94a3b8">Emitido por <span style="font-weight:600;color:${SLATE}">Gestión Global</span> · gestionglobal.ar</span>
       <span style="font-size:9.5px;color:#94a3b8;font-family:ui-monospace,Menlo,monospace">${escapeHtml(doc.numero)} · Página 1 de ${pageTotal}</span>
@@ -369,49 +464,48 @@ export async function composePages(
     /* noop */
   }
 
-  // 1) Medir cada ficha y el bloque de totales.
-  const fichas = doc.snapshot.lineas.map((l, i) => ({ html: fichaHtml(l, i), h: 0 }));
-  for (const f of fichas) f.h = measureBlock(host, f.html);
-  const totals = totalsHtml(doc.snapshot, doc);
-  const totalsH = measureBlock(host, totals);
+  // 1) Armar el stream ORDENADO de bloques del cuerpo:
+  //    secciones 'inicio' → fichas de servicio → totales → secciones 'final'.
+  //    (Default: Quiénes somos al inicio, Beneficios al final.) Cada uno se mide
+  //    y empaqueta igual → un solo motor, sin cortes a media ficha/sección.
+  const sec = doc.snapshot.secciones;
+  const secList: PresupuestoSeccion[] = sec ? [sec.quienes_somos, sec.beneficios] : [];
+  const visibles = secList.filter((s) => s && s.visible && s.texto.trim().length > 0);
+  let seccIdx = 0;
+  const inicioHtml = visibles.filter((s) => s.posicion === 'inicio').map((s) => seccionHtml(s, seccIdx++));
+  const finalHtml = visibles.filter((s) => s.posicion === 'final').map((s) => seccionHtml(s, seccIdx++));
 
-  // 2) Empaquetar fichas en páginas de cuerpo (corte determinístico).
+  const stream: string[] = [
+    ...inicioHtml,
+    ...doc.snapshot.lineas.map((l, i) => fichaHtml(l, i)),
+    totalsHtml(doc.snapshot, doc),
+    ...finalHtml,
+  ];
+
+  // 2) Medir cada bloque a ancho de contenido.
+  const blocks = stream.map((html) => ({ html, h: measureBlock(host, html) }));
+
+  // 3) Empaquetar en páginas de cuerpo (corte determinístico; gap uniforme).
   const pages: string[][] = []; // cada página = lista de bloques HTML
   let cur: string[] = [];
   let curH = 0;
-  for (const f of fichas) {
-    const add = (cur.length === 0 ? 0 : FICHA_GAP) + f.h;
+  for (const b of blocks) {
+    const add = (cur.length === 0 ? 0 : FICHA_GAP) + b.h;
     if (cur.length > 0 && curH + add > PACK_AVAIL) {
       pages.push(cur);
       cur = [];
       curH = 0;
     }
-    cur.push(f.html);
-    curH += cur.length === 1 ? f.h : add;
+    cur.push(b.html);
+    curH += cur.length === 1 ? b.h : add;
   }
   if (cur.length > 0) pages.push(cur);
-  if (pages.length === 0) pages.push([]); // sin fichas (no debería: RPC exige ≥1)
-
-  // 3) Ubicar el bloque de totales: en la última página si entra, si no, nueva.
-  const last = pages[pages.length - 1]!;
-  // Alto real usado por la última página = suma de alturas medidas + gaps.
-  const lastUsed = last.reduce(
-    (acc, blockHtml, i) => acc + (fichas.find((f) => f.html === blockHtml)?.h ?? 0) + (i > 0 ? FICHA_GAP : 0),
-    0,
-  );
-  const totalsGap = last.length > 0 ? 28 : 0;
-  if (lastUsed + totalsGap + totalsH <= PACK_AVAIL) {
-    last.push(`<div style="height:8px"></div>${totals}`);
-  } else {
-    pages.push([totals]);
-  }
+  if (pages.length === 0) pages.push([]); // sin bloques (no debería)
 
   // 4) Construir el HTML final de cada página con numeración correcta.
   const pageTotal = 1 + pages.length; // +1 portada
   const out: string[] = [coverHtml(doc, logoWhite, pageTotal)];
-  pages.forEach((blocks, i) => {
-    out.push(bodyPageHtml(blocks.join(''), doc, i + 2, pageTotal));
-  });
+  pages.forEach((bl, i) => out.push(bodyPageHtml(bl.join(''), doc, i + 2, pageTotal)));
   return out;
 }
 

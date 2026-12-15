@@ -39,6 +39,23 @@ export interface PresupuestoLinea {
   mostrar_incluye: boolean; // toggle on/off de los bullets en el PDF
 }
 
+/** Posición de una sección narrativa en el documento. */
+export type SeccionPosicion = 'inicio' | 'final';
+
+/** Una sección de presentación editable (Quiénes somos / Beneficios). */
+export interface PresupuestoSeccion {
+  visible: boolean; // "ojito": si va o no en el render
+  posicion: SeccionPosicion; // al principio o al final del documento
+  titulo: string; // editable (default = nombre institucional)
+  texto: string; // cuerpo editable; líneas que arrancan con "- " / "• " → bullets
+}
+
+/** Secciones institucionales del presupuesto (congeladas en el snapshot). */
+export interface PresupuestoSecciones {
+  quienes_somos: PresupuestoSeccion;
+  beneficios: PresupuestoSeccion;
+}
+
 /** El snapshot completo del presupuesto (lo que se renderiza y se congela). */
 export interface PresupuestoSnapshot {
   lineas: PresupuestoLinea[];
@@ -52,6 +69,11 @@ export interface PresupuestoSnapshot {
   notas: string | null;
   mensaje: string | null; // intro de portada
   moneda: 'ARS';
+  // DGG-282 · Secciones de presentación (Quiénes somos / Beneficios). Opcional
+  // por retro-compat con presupuestos emitidos antes de esta feature; el server
+  // las preserva por merge `||` (no reconstruye el snapshot). El render y el
+  // wizard caen a los defaults institucionales cuando falta.
+  secciones?: PresupuestoSecciones;
 }
 
 /** Fila completa de la tabla presupuestos. */
