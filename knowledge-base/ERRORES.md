@@ -8053,3 +8053,25 @@ obligación", commit 78c054c).
   cambia la lógica vecina. Smoke R18 + R16 (0 overloads) verificados tras aplicar.
 - **Fecha / módulo:** 2026-12-15 · DGG-283 · `0789` · `curso_duplicar_preventa` /
   `curso_matricular` / `curso_matricula_bienvenida`.
+
+## E-GG-345 · Preventa: la duplicación dejaba las asignaturas VISIBLES (contra el goteo esperado)
+
+- **Síntoma:** Pablo nota que el curso de preventa 2027 recién creado muestra sus 19
+  módulos como "PUBLICADO" (visibles). El cursado espera que las asignaturas se carguen
+  completas pero el gerente las vaya habilitando **una a una** a medida que avanza.
+- **Causa raíz:** `curso_duplicar` copia `curso_modulos.publicado` tal cual del curso base
+  (todos `true`), y `curso_duplicar_preventa` no lo tocaba → la preventa nacía con todo
+  visible. El wizard decía "no visible" refiriéndose al CURSO (`activo=false` → matriculable
+  sin acceso), NO a las asignaturas.
+- **Fix (mig 0790, aditivo):** `curso_duplicar_preventa` deja los módulos clonados en
+  `publicado=false`; backfill del curso 2027 ya creado (19 módulos → `BORRADOR`). El gerente
+  los publica uno a uno desde el editor (ContenidoTab · "Visible para los alumnos", control
+  pre-existente → R14). Las clases no se tocan: un módulo oculto arrastra sus clases; al
+  publicar el módulo, cada clase muestra según su propio `publicado`.
+- **Prevención:** al "duplicar X para un nuevo arranque", revisar qué flags de visibilidad
+  hereda el clon — "no visible" a nivel curso ≠ a nivel asignatura. Smoke R18 (e2e real
+  BEGIN/ROLLBACK: 19 módulos → 19 no visibles) + R16 (0 overloads). Fan-out: RLS
+  `curso_modulos_select` = `is_staff() OR curso_contenido_accesible` → el gerente ve todo
+  (edita), el alumno filtra por `esVisibleAlumno` (publicado=false ⇒ oculto).
+- **Fecha / módulo:** 2026-12-15 · DGG-283 (B2) · `0790` · `curso_duplicar_preventa` /
+  `curso_modulos`.

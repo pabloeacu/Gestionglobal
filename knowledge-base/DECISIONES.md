@@ -9881,6 +9881,20 @@ consola; logo corregido 150x51 ratio nativo (ver E-GG-341). Deploy `cd7be60`
 
 ## DGG-283 · "Duplicar para preventa": wizard reutilizable + RPC + 2 mails (2026-12-15)
 
+> **Addendum B1+B2 (2026-12-15, mig 0790 / E-GG-345).** Tras verlo andando, Pablo pidió dos
+> ajustes: **(B1)** la tarjeta tenía dos botones sueltos (Duplicar / Preventa) que se leían
+> como una *etiqueta de estado* del curso. Se unifican en **UN botón "Copiar"** que abre un
+> selector (`CopiarCursoModal`, molde `Modal`) con las dos funciones **y su descripción** —
+> *Duplicar curso completo* (copia borrador, sin alumnos) y *Duplicar para preventa* (sin
+> videos, no visible). El selector ES la confirmación: el duplicado completo corre directo al
+> elegirlo (se retira el `confirm` redundante). `CursoCard` pasa de `onDuplicate`+`onDuplicarPreventa`
+> a un único `onCopiar`. **(B2)** En preventa las **asignaturas se clonan NO visibles**
+> (`publicado=false`): `curso_duplicar_preventa` agrega `UPDATE curso_modulos SET publicado=false`
+> + backfill del 2027. Decisión de grano: el gerente controla la visibilidad **a nivel módulo**
+> (control pre-existente "Visible para los alumnos" en ContenidoTab, R14); las clases no se tocan
+> (el módulo oculto las arrastra). El goteo (publicar asignatura por asignatura a medida que
+> avanza el curso) es el comportamiento deseado, no un bug. Verificado e2e (R18) + en vivo.
+
 **Pedido (Pablo):** copiar el Curso Integral de Formación para abrir su PREVENTA 2027:
 copia íntegra EXCEPTO los videos (las clases se graban nuevas), con "2027" en el título,
 matriculable desde ya pero sin acceso hasta que se publique (20/03/2027), sin banner,
