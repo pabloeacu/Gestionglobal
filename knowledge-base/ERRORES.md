@@ -7998,3 +7998,58 @@ obligación", commit 78c054c).
   es esto. (El build limpio NO lo caza — es ratio en runtime; lo cazó Pablo mirando
   el render, de ahí el valor de la prueba en vivo.)
 - **Fecha / módulo:** 2026-12-15 · DGG-244 (LexPH · landing) · `PromoLexphPopup.tsx`.
+
+## E-GG-342 · Preventa: `fecha_habilitacion = NULL` ABRE el examen de inmediato (supuesto invertido)
+
+- **Síntoma (caza en planificación/§6, antes de shipear):** el pedido era "la fecha
+  de habilitación del examen aún no será asignada, pero NO estará disponible". El
+  supuesto natural ("dejar `fecha_habilitacion` sin asignar = examen cerrado") es
+  EXACTAMENTE lo contrario de lo que hace el sistema.
+- **Causa raíz:** el gate de disponibilidad (`ExamenRunner` + trigger
+  `curso_examenes_ventana_check`) trata `fecha_habilitacion IS NULL` como "sin ventana
+  de apertura = disponible YA". Un clon que copiara el examen y lo dejara en NULL habría
+  abierto el examen apenas el curso se publicara.
+- **Fix:** `curso_duplicar_preventa` setea `fecha_habilitacion` a una fecha FUTURA
+  "candado" (Pablo eligió 01/12/2027) + `fecha_cierre = NULL`. Mig 0789 agrega guard:
+  `p_fecha_examen` no puede ser NULL ni anterior al inicio.
+- **Prevención:** una fecha "sin asignar" que signifique "disponible" es un default
+  peligroso; al clonar, testear explícito el estado que nace en terminal. Verificado
+  e2e: hab=2027-12-01 ⇒ publicar el curso el 20/03 NO abre el examen.
+- **Fecha / módulo:** 2026-12-15 · DGG-283 · `0788/0789` · `curso_duplicar_preventa`.
+
+## E-GG-343 · Preventa: mail de bienvenida "ya tenés acceso" engañoso → trigger bifurcador por estado
+
+- **Síntoma (caza §6):** el trigger `curso_matricula_bienvenida` dispara en TODA alta de
+  matrícula y mandaba "Ya tenés acceso al campus · entrá cuando quieras". En un curso de
+  preventa (no_visible) el alumno NO puede entrar todavía → mensaje mentiroso.
+- **Causa raíz:** el trigger no miraba el estado de publicación del curso; asumía siempre
+  "curso abierto".
+- **Fix:** el trigger calcula `private.curso_estado_publicacion(...)` y bifurca:
+  `no_visible` → plantilla nueva `curso-preventa-confirmada` ("reservamos tu lugar, te
+  avisamos cuando abra"); publicado/finalizado → `curso-inscripcion-confirmada` de siempre
+  (cursos normales sin cambios). El aviso de apertura real lo manda el cron
+  `gg_cursos_publicados_notificar`, ahora CON la Guía del Alumno.
+- **Prevención:** coherencia aviso↔estado (barrido §6 2-bis e): si un mail afirma algo,
+  verificar que sea cierto en TODOS los estados del dato. Matriz estado×superficie
+  verificada e2e (no_visible/publicado/finalizado × matrícula/acceso/mail/card).
+- **Fecha / módulo:** 2026-12-15 · DGG-283 · `0788` · `curso_matricula_bienvenida`.
+
+## E-GG-344 · Hardening §6 del wizard de preventa (fechas NULL + RPC muerta con doble-mail latente)
+
+- **Hallazgos (doble auditoría §6, 3 agentes + e2e):** (a) `curso_duplicar_preventa`
+  validaba sólo el título: un caller directo con `publicar_at`/`fecha_examen`/
+  `despublicar_at` NULL dejaba el curso sin auto-publicar (promesa "te avisamos" que nunca
+  llega) o el examen abierto. (b) `curso_matricular` (RPC @deprecated, 0 callers, 0 deps)
+  encolaba `curso-inscripcion-confirmada` directo → sobre un curso de preventa habría
+  disparado DOS mails contradictorios junto al trigger bifurcador. (c) el trigger-fn
+  conservaba el grant `EXECUTE` a anon/authenticated heredado de 0739 (R6).
+- **Fix (mig 0789, aditivo):** guards de fechas NULL + `fin>inicio` + `examen>=inicio` en
+  la RPC; el slug también quita un año previo del base (evita `…-2026-2027`); `DROP
+  FUNCTION curso_matricular` + se elimina el wrapper muerto `matricularUsuario`; `REVOKE`
+  del grant del trigger-fn. Front: el wizard valida `examen>=inicio` y avisa con
+  `toast.warning` si falla la subida opcional de programa/banner (ya no en silencio).
+- **Prevención:** una RPC pública valida sus entradas aunque el front ya valide (defensa
+  en profundidad); el código muerto con side-effects (mail directo) es un landmine cuando
+  cambia la lógica vecina. Smoke R18 + R16 (0 overloads) verificados tras aplicar.
+- **Fecha / módulo:** 2026-12-15 · DGG-283 · `0789` · `curso_duplicar_preventa` /
+  `curso_matricular` / `curso_matricula_bienvenida`.

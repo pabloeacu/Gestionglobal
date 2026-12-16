@@ -9878,3 +9878,46 @@ logo de LexPH, colores de la seccion y boton para suscribirse.
 autoplay/loop, mobile 360px responsive, Esc cierra + boton flotante, 0 errores de
 consola; logo corregido 150x51 ratio nativo (ver E-GG-341). Deploy `cd7be60`
 (bundle `index-DlZ3IpBt.js`), live en www.gestionglobal.ar.
+
+## DGG-283 · "Duplicar para preventa": wizard reutilizable + RPC + 2 mails (2026-12-15)
+
+**Pedido (Pablo):** copiar el Curso Integral de Formación para abrir su PREVENTA 2027:
+copia íntegra EXCEPTO los videos (las clases se graban nuevas), con "2027" en el título,
+matriculable desde ya pero sin acceso hasta que se publique (20/03/2027), sin banner,
+examen sin fecha real. "Hacé el botón + wizard que me pida los datos concretos, con los
+mails como quedamos."
+
+**Qué se construyó (todo aditivo, calcado de patrones probados):**
+- **RPC `curso_duplicar_preventa`** (mig 0788; hardening 0789): REUSA el clon profundo
+  probado `curso_duplicar` (0233) y le aplica los ajustes de preventa — sin videos
+  (`youtube_url` NULL), sin banner/programa/sala, título/slug/fechas del año nuevo, examen
+  candado (habilitación futura), jurisdicción preservada, `activo=false`. NO toca el botón
+  "Duplicar" existente (sin riesgo R16 de overload).
+- **Estado nativo, sin "estado preventa" a medida:** el clon nace `activo=false` =
+  **no_visible** (DGG-115: matriculable, sin acceso al contenido). El cron
+  `gg_cursos_visibilizar_por_fecha` lo auto-publica en `publicar_at`; luego
+  `gg_cursos_publicados_notificar` avisa la apertura. Cero mecánica nueva.
+- **2 mails (decisión de Pablo):** (1) al matricularse en preventa → plantilla NUEVA
+  `curso-preventa-confirmada` ("reservamos tu lugar, te avisamos cuando abra", sin
+  tutorial); (2) el día de apertura → `campus-curso-publicado` de siempre, ahora CON la
+  Guía del Alumno (PDF). El trigger `curso_matricula_bienvenida` bifurca por estado
+  (ver E-GG-343).
+- **Examen candado = 01/12/2027** (placeholder): Pablo lo eligió sabiendo que es posterior
+  a la fecha real; asegura que el examen NO se abra solo al publicarse el curso (ver
+  E-GG-342: NULL = disponible ya). Gerencia pone la fecha real después.
+- **Wizard reutilizable** (`DuplicarPreventaWizard`, botón "Preventa" en cada tarjeta del
+  campus): pide título + fecha inicio/examen/fin + programa/banner opcionales; crea el
+  curso y redirige al editor. Sirve para TODAS las preventas futuras.
+- **Imágenes universales de unidad:** los 19 módulos del 2027 llevan íconos "sin número de
+  edición" (reutilizables para toda preventa futura). Los del 2026 quedaron intactos. Para
+  heredarlos, duplicar la próxima preventa a partir de un curso que ya los tenga (el 2027).
+
+**Curso 2027 creado:** `79d52286-4d88-42a0-a1cf-0ec5b2ab88fe`, publica 20/03/2027, fin
+01/09/2027, examen candado 01/12/2027, 19 módulos con íconos universales, 0 videos, 0
+alumnos.
+
+**Verificado:** smoke R18 (e2e real de la RPC) + R16 (0 overloads); doble auditoría §6
+(3 agentes + e2e, matriz estado×superficie, fan-out de `icono_url` y estado) sin bugs
+críticos, hallazgos menores saldados en 0789 (ver E-GG-344); prueba en vivo en Vercel
+(sesión gerente, bundle `vb6df4d5`): curso "No visible" + botón "Preventa" + wizard
+renderizando OK, cerró sin crear duplicado. Deploy código: commits DGG-283 en `origin/main`.
