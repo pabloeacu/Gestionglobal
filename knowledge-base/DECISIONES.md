@@ -9983,3 +9983,42 @@ mentía, fan-out de `/eventos` y del motor, gating desalineado, doble-mail por c
 "Hola Hola", y menores de UX. Smokes R16 (0 overloads) / R18 (e2e real de la RPC: dedup, no
 doble-mail, gates activo/modo) OK. Build+tsc limpios; types sin cambios (firma de RPC intacta).
 Ver E-GG-346 + `project_formularios_modo_proximamente` en memoria.
+
+### DGG-284 Fase A2 · aviso automático de reapertura + visibilidad de interesados (mig 0793)
+
+Cierra el circuito: cuando un formulario pausado vuelve a abrir, los interesados reciben un email
+automático "¡Abrieron las inscripciones!" con CTA directo al formulario.
+
+**Decisiones de diseño (A2):**
+- **El aviso se ata al ESTADO "abierto+alcanzable", no al toggle del modo.** El trigger
+  `trg_formulario_reapertura_avisar` (AFTER UPDATE) dispara cuando el form queda
+  `modo_proximamente=false AND activo AND publico` viniendo de un estado no-alcanzable/pausado
+  (`WHEN … (OLD.modo=true OR OLD.activo=false OR OLD.publico=false)`). Así, aunque el gerente haya
+  pausado → desactivado → apagado el modo, los interesados **no quedan varados**: el aviso sale en
+  cuanto el form vuelve a ser alcanzable (E-GG-347 #2). `setModoProximamente` además fuerza
+  `activo=true` al reabrir (simétrico al pausar).
+- **`SECURITY DEFINER` obligatorio (R17):** el trigger llama `encolar_email` (EXECUTE revocado de
+  `authenticated` por E-GG-150/0378 → sólo owner) y escribe en `formulario_interesados`. Marca
+  `avisado_at` sólo si el encolado tuvo éxito (mismo savepoint), best-effort por interesado
+  (un fallo no aborta los demás ni la reapertura).
+- **Re-anotación re-arma el aviso (caso curso ANUAL):** el `ON CONFLICT` de
+  `formulario_interes_registrar` resetea `avisado_at=NULL`, para que un interesado avisado el año
+  pasado que se vuelve a anotar reciba el aviso de la edición siguiente (E-GG-347 #1, el caso
+  motivador). No re-manda confirmación (sigue gateado por alta nueva).
+- **El aviso es TRANSACCIONAL solicitado, no marketing:** banda prioridad 5 (carril Gmail, sin SES,
+  sin UTM). **NO** respeta la baja GLOBAL de marketing (`email_suppression`) a propósito — el
+  interesado pidió explícitamente "avisame cuando abra". Sí lo corta el hard-block de rebote real
+  (`email_bloqueado_total`). (E-GG-347 #5.)
+- **Plantilla `formulario-inscripcion-abierta`:** hereda `firma/from_casilla/reply_to` de
+  `curso-inscripcion-confirmada` pero con `body_text` PROPIO (lección C#1), vars `["curso","url"]`,
+  `cta_url='{{url}}'` (el dispatcher lo sustituye con `renderVarsRaw`, sin doble-escape).
+- **Visibilidad en gerencia:** RPC `formulario_interesados_conteos()` (SECDEF, gate `is_staff`,
+  universo completo R19) → chip "N anotados" por tarjeta; el `ModoProximamenteModal` lista los
+  anotados con badge Avisado/Pendiente. El toast de reapertura es honesto: sólo promete el mail si
+  hay pendientes reales y el form es público.
+
+**Cierre §6:** doble auditoría (3 agentes REVISAR + EJERCITAR e2e con 3 escenarios: reapertura
+normal, stranding pausar→desactivar→reactivar, recurrencia N→N+1) → **6 hallazgos saldados
+in-chunk** (E-GG-347), 2 de ellos media (recurrencia + stranding). Smokes R16 (0 overloads) / R17
+(trigger SECDEF) / R18 (e2e real) OK; A1 no regresó (confirmación nueva sigue saliendo). Build+tsc
+limpios; types regenerados (RPC conteos nueva). Prueba en vivo: pendiente del deploy.

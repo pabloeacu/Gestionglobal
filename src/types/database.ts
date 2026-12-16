@@ -11573,6 +11573,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      formulario_interesados_conteos: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          formulario_id: string
+          pendientes: number
+          total: number
+        }[]
+      }
       fusionar_administraciones: {
         Args: { p_destino: string; p_origen: string }
         Returns: Json

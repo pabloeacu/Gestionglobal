@@ -218,12 +218,54 @@ export async function setModoProximamente(
     proximamente_cuerpo?: string | null;
   },
 ): Promise<ApiResponse<FormularioRow>> {
-  // §6 A#4/B#4: la pantalla pública "próximamente" sólo se muestra si el form es
-  // alcanzable (getFormularioPorSlug + RLS anon exigen activo=true). Al PAUSAR
-  // garantizamos activo=true para que la pantalla aparezca (si estuviera inactivo,
-  // el público vería "Formulario no encontrado" en vez de la espera). Apagar el
-  // modo NO toca activo (el form queda funcionando).
-  return actualizarFormulario(id, patch.modo_proximamente ? { ...patch, activo: true } : patch);
+  // Forzamos activo=true en AMBOS sentidos (E-GG-347 GAP #4):
+  //  · al PAUSAR → la pantalla pública "próximamente" sólo se muestra si el form es alcanzable
+  //    (getFormularioPorSlug + RLS anon exigen activo=true); si estuviera inactivo el público
+  //    vería "Formulario no encontrado" en vez de la espera.
+  //  · al REABRIR → el aviso automático a los interesados sólo se dispara cuando el form queda
+  //    activo+público (trigger trg_formulario_reapertura_avisar). Reabrir = inscripciones abiertas,
+  //    así que el form debe quedar alcanzable; si no, los interesados quedarían varados sin aviso.
+  return actualizarFormulario(id, { ...patch, activo: true });
+}
+
+// DGG-284 A2 · visibilidad de interesados en gerencia -----------------------
+export type FormularioInteresadoRow =
+  Database['public']['Tables']['formulario_interesados']['Row'];
+
+export interface InteresadosConteo {
+  total: number;
+  pendientes: number;
+}
+
+// Contadores (total + pendientes de avisar) por formulario, sobre el universo
+// completo (R19). Devuelve un map formulario_id → conteo para pintar la grilla.
+export async function getInteresadosConteos(): Promise<
+  ApiResponse<Record<string, InteresadosConteo>>
+> {
+  const { data, error } = await supabase.rpc('formulario_interesados_conteos');
+  if (error) return fail('FORM_INTERES_CONTEOS', error.message, error);
+  const map: Record<string, InteresadosConteo> = {};
+  for (const row of data ?? []) {
+    map[row.formulario_id] = {
+      total: Number(row.total),
+      pendientes: Number(row.pendientes),
+    };
+  }
+  return ok(map);
+}
+
+// Lista de interesados de un formulario (RLS staff-only → seguro leer por
+// supabase.from en la capa de servicio, R4). Más recientes primero.
+export async function listarInteresados(
+  formularioId: string,
+): Promise<ApiResponse<FormularioInteresadoRow[]>> {
+  const { data, error } = await supabase
+    .from('formulario_interesados')
+    .select('*')
+    .eq('formulario_id', formularioId)
+    .order('created_at', { ascending: false });
+  if (error) return fail('FORM_INTERES_LIST', error.message, error);
+  return ok(data ?? []);
 }
 
 // 4.A · autosave silencioso del builder. Escribe en `schema_draft` (NO en

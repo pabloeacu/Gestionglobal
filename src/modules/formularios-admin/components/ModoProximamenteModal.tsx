@@ -7,14 +7,28 @@
 // funcionar normalmente — y los que se anotaron reciben el aviso de reapertura
 // (Fase A2).
 
-import { useState } from 'react';
-import { BellRing, Eye, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BellRing, Eye, Loader2, Users, Mail, CheckCircle2, Clock3 } from 'lucide-react';
 import { Button, Modal } from '@/components/common';
-import { setModoProximamente } from '@/services/api/formularios-admin';
+import {
+  listarInteresados,
+  setModoProximamente,
+  type FormularioInteresadoRow,
+} from '@/services/api/formularios-admin';
 import type { FormularioRow } from '@/services/api/formularios';
 import { humanizeError } from '@/lib/errors';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/cn';
+
+function fechaCorta(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('es-AR', {
+      day: '2-digit', month: '2-digit', year: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
 
 const PH_TITULO = 'Las inscripciones abren en breve';
 const phCuerpo = (titulo: string) =>
@@ -33,6 +47,20 @@ export function ModoProximamenteModal({
   const [titulo, setTitulo] = useState(formulario.proximamente_titulo ?? '');
   const [cuerpo, setCuerpo] = useState(formulario.proximamente_cuerpo ?? '');
   const [guardando, setGuardando] = useState(false);
+
+  // DGG-284 A2 · lista de interesados que dejaron su email en la pantalla de espera.
+  const [interesados, setInteresados] = useState<FormularioInteresadoRow[] | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      const res = await listarInteresados(formulario.id);
+      if (vivo) setInteresados(res.ok ? res.data : []);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [formulario.id]);
 
   const yaEstaba = formulario.modo_proximamente ?? false;
 
@@ -53,8 +81,14 @@ export function ModoProximamenteModal({
         description: 'La página pública ahora muestra la pantalla de espera con captura de email.',
       });
     } else if (!activo && yaEstaba) {
+      // Honesto (E-GG-347 GAP #5): sólo prometemos el aviso si realmente hay pendientes.
+      // Al reabrir forzamos activo=true, así que el form queda alcanzable si es público.
+      const pendientes = (interesados ?? []).filter((i) => !i.avisado_at).length;
       toast.success('Inscripciones reabiertas', {
-        description: 'Se avisará por email a quienes se anotaron.',
+        description:
+          formulario.publico && pendientes > 0
+            ? `Avisamos por email a ${pendientes} ${pendientes === 1 ? 'persona anotada' : 'personas anotadas'}.`
+            : 'El formulario público vuelve a aceptar inscripciones.',
       });
     } else {
       toast.success('Cambios guardados');
@@ -173,6 +207,63 @@ export function ModoProximamenteModal({
             </p>
           </div>
         )}
+
+        {/* DGG-284 A2 · interesados anotados para el aviso de reapertura */}
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand-ink">
+              <Users size={13} className="text-brand-cyan" />
+              Anotados para el aviso
+            </span>
+            {interesados === null ? (
+              <Loader2 size={13} className="animate-spin text-brand-muted" />
+            ) : (
+              <span className="text-xs font-semibold text-brand-muted tabular-nums">
+                {interesados.length}
+              </span>
+            )}
+          </div>
+          {interesados === null ? (
+            <p className="px-4 py-3 text-xs text-brand-muted">Cargando…</p>
+          ) : interesados.length === 0 ? (
+            <p className="px-4 py-3 text-xs text-brand-muted">
+              Todavía nadie dejó su correo. Cuando pauses las inscripciones, quienes se anoten en la
+              pantalla de espera aparecerán acá — y recibirán un email automático al reabrir.
+            </p>
+          ) : (
+            <ul className="max-h-48 divide-y divide-slate-50 overflow-y-auto">
+              {interesados.map((it) => (
+                <li key={it.id} className="flex items-center gap-2.5 px-4 py-2 text-xs">
+                  <Mail size={12} className="shrink-0 text-brand-muted" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-brand-ink">{it.email}</span>
+                    {it.nombre && (
+                      <span className="block truncate text-brand-muted">{it.nombre}</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-right text-brand-muted tabular-nums">
+                    {fechaCorta(it.created_at)}
+                  </span>
+                  {it.avisado_at ? (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-700"
+                      title={`Avisado el ${fechaCorta(it.avisado_at)}`}
+                    >
+                      <CheckCircle2 size={10} /> Avisado
+                    </span>
+                  ) : (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700"
+                      title="Recibirá el aviso automático al reabrir las inscripciones"
+                    >
+                      <Clock3 size={10} /> Pendiente
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         <a
           href={`/formulario/${formulario.slug}`}

@@ -17,6 +17,7 @@ import {
   CircleSlash,
   Link2,
   BellRing,
+  Users,
 } from 'lucide-react';
 import { Button, Field, Input, Modal, Select, Textarea, useConfirm } from '@/components/common';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
@@ -26,9 +27,11 @@ import {
   crearFormulario,
   duplicarFormulario,
   eliminarFormulario,
+  getInteresadosConteos,
   listFormulariosAdmin,
   slugify,
   toggleActivo,
+  type InteresadosConteo,
 } from '@/services/api/formularios-admin';
 import type { FormularioRow } from '@/services/api/formularios';
 import { cn } from '@/lib/cn';
@@ -57,16 +60,23 @@ export function FormulariosAdminListPage() {
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'activos' | 'inactivos'>('todos');
   const [modalNuevo, setModalNuevo] = useState<{ duplicarDe?: FormularioRow } | null>(null);
   const [proximamente, setProximamente] = useState<FormularioRow | null>(null);
+  // DGG-284 A2 · conteo de interesados por formulario (universo completo, R19).
+  const [conteos, setConteos] = useState<Record<string, InteresadosConteo>>({});
 
   async function recargar() {
     setLoading(true);
-    const res = await listFormulariosAdmin();
+    const [res, conteosRes] = await Promise.all([
+      listFormulariosAdmin(),
+      getInteresadosConteos(),
+    ]);
     setLoading(false);
     if (!res.ok) {
       toast.error('No pudimos cargar los formularios', { description: humanizeError(res.error) });
       return;
     }
     setItems(res.data);
+    // El conteo es decorativo: si falla, no bloqueamos la grilla.
+    setConteos(conteosRes.ok ? conteosRes.data : {});
   }
 
   useEffect(() => {
@@ -218,6 +228,22 @@ export function FormulariosAdminListPage() {
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-700">
                       <BellRing size={11} /> Próximamente
                     </span>
+                  )}
+                  {(conteos[f.id]?.total ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setProximamente(f)}
+                      className="inline-flex items-center gap-1 rounded-full bg-brand-cyan-pale/50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-cyan transition hover:bg-brand-cyan-pale"
+                      title={
+                        conteos[f.id]!.pendientes === 0
+                          ? `${conteos[f.id]!.total} anotados · todos avisados`
+                          : conteos[f.id]!.pendientes === conteos[f.id]!.total
+                            ? `${conteos[f.id]!.total} anotados · pendientes del aviso de apertura`
+                            : `${conteos[f.id]!.total} anotados · ${conteos[f.id]!.pendientes} sin avisar aún`
+                      }
+                    >
+                      <Users size={11} /> {conteos[f.id]!.total} anotado{conteos[f.id]!.total === 1 ? '' : 's'}
+                    </button>
                   )}
                 </div>
                 <h2 className="font-display text-lg font-bold text-brand-ink">

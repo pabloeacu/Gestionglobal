@@ -8138,3 +8138,58 @@ obligación", commit 78c054c).
   motor, página /eventos).
 - **Fecha / módulo:** 2026-12-16 · DGG-284 (A1) · `0791`+`0792` · `formulario_interes_registrar` /
   `gg_ofrecimientos_diario` / `FormularioProximamente` / `WebinarInscripcionPublicaPage`.
+
+## E-GG-347 · Aviso de reapertura (DGG-284 A2): hallazgos de la doble auditoría §6 — recurrencia + stranding
+
+- **Síntoma:** ninguno en prod (feature nueva; 0 interesados reales al activar). Hallazgos de la
+  auditoría §6 (3 agentes REVISAR + e2e EJERCITAR BEGIN/ROLLBACK) saldados en el mismo chunk.
+- **Causa raíz + fix (por hallazgo):**
+  1. **(A#3, GAP media — el caso MOTIVADOR) interesado recurrente nunca re-avisado.** Los cursos de
+     actualización (RPAC/RPA) se pausan cada fin de año. Un interesado avisado en la edición N
+     conserva `avisado_at`. Al re-pausar la edición N+1 y re-anotarse (misma fila por `UNIQUE
+     (formulario_id, lower(email))`), el `ON CONFLICT DO UPDATE` de `formulario_interes_registrar`
+     sólo pisaba nombre/telefono → el trigger lo filtraba (`avisado_at IS NOT NULL`) y **nunca** le
+     avisaba la nueva apertura, pese a haberse re-anotado. **Fix (mig 0793 A-bis):** el `ON CONFLICT`
+     ahora resetea `avisado_at = NULL`. Seguro: re-anotarse exige `modo_proximamente=true`, así que
+     no re-notifica dentro del mismo ciclo; re-arma para la próxima reapertura. (No re-manda
+     confirmación: `v_nuevo=(xmax=0)` sigue false en conflicto.)
+  2. **(A#4/C#1, GAP media) reapertura con form inactivo/privado dejaba interesados varados.** El
+     trigger original disparaba sólo en la transición `modo true→false` con guard `activo AND
+     publico`. Camino alcanzable: pausar → *Desactivar* (botón aparte) → apagar modo con
+     `activo=false` → no envía nada, y como `modo` ya es false, reactivar después **no** re-disparaba
+     (`OLD.modo=true` ya no se cumple) → varados sin aviso jamás. **Fix (mig 0793):** el trigger
+     ahora dispara en la TRANSICIÓN HACIA "abierto+alcanzable" — `WHEN (NEW.modo=false AND NEW.activo
+     AND NEW.publico AND (OLD.modo=true OR OLD.activo=false OR OLD.publico=false))` — así el aviso
+     sale en cuanto el form vuelve a activo+público, venga de donde venga. Además `setModoProximamente`
+     fuerza `activo=true` también al REABRIR (simétrico al pausar), para que el reabrir inmediato
+     dispare. Verificado e2e (stranding: antes[mail=0] → reactivar → despues[mail=1]).
+  3. **(A#5/C#1, GAP menor) el toast prometía un aviso que podía no salir.** "Se avisará por email a
+     quienes se anotaron" se mostraba siempre al reabrir. **Fix:** el toast cuenta los pendientes
+     reales (lista cargada) y sólo promete si `formulario.publico && pendientes>0`
+     (`"Avisamos por email a N personas anotadas"`); si no, `"El formulario público vuelve a aceptar
+     inscripciones"`. Coherencia aviso↔display (§6-bis e).
+  4. **(A#10/C#4, DUDA menor → consumida) `pendientes` de la RPC era dato muerto.**
+     `formulario_interesados_conteos()` calcula `total` + `pendientes` pero la UI sólo usaba `total`.
+     **Fix:** el tooltip del chip "N anotados" ahora distingue (`todos avisados` / `pendientes del
+     aviso` / `M sin avisar aún`). El modal ya distinguía con badges Avisado/Pendiente por fila.
+  5. **(B#7/C#6, DUDA → DECISIÓN de producto) el aviso NO respeta la baja GLOBAL de marketing.**
+     El aviso y la confirmación se encolan en banda transaccional (prio 5); el gate
+     `email_esta_suprimido` (opt-out marketing) sólo corre para `related_table ∈ {prospectos,
+     administraciones+ofrecimiento/engagement}`, no para `formulario_interesados`. **Decisión:** es
+     INTENCIONAL — el interesado pidió explícitamente "avisame cuando abra" (opt-in solicitado =
+     transaccional), no marketing en frío. Sí lo corta el hard-block `email_bloqueado_total` (rebote
+     real). Documentado en DECISIONES (DGG-284 A2). No es bug.
+  6. **(B#8, nota) `avisado_at` se sella al ENCOLAR, no al entregar.** Si el dispatcher luego cancela
+     por casilla muerta (`email_bloqueado_total`), queda "avisado" sin recibir — aceptable (un buzón
+     muerto no puede recibir) y no reintenta. Sesga levemente el conteo `pendientes`. Nota, no bug.
+- **Verificado OK (no re-auditar):** idempotencia por savepoint (marcado+encolado atómicos), sin
+  doble-envío dentro/entre ciclos, R16 (0 overloads), R17 (trigger SECDEF — `encolar_email` tiene
+  EXECUTE revocado de authenticated por E-GG-150, corre como owner; e2e probó que encola), R19
+  (conteos sobre universo), tipos regenerados, gate `is_staff` fail-closed en la RPC, fan-out chico
+  (únicos lectores: trigger + RPC conteos + `listarInteresados`), `origen='proximamente'` aislado.
+- **Prevención:** el barrido §6-bis (b) matriz estado×superficie + (c) bordes temporales/recurrencia
+  destapó #1 (el caso MOTIVADOR, que la lectura feliz del mecanismo no veía) y #2. La lección: testear
+  el dato que nace en estado terminal (ya-avisado) y el ciclo COMPLETO N→N+1, no sólo la primera vuelta.
+- **Fecha / módulo:** 2026-12-16 · DGG-284 (A2) · `0793` · `formulario_reapertura_avisar` (trigger) /
+  `formulario_interes_registrar` (re-arm) / `formulario_interesados_conteos` / `ModoProximamenteModal`
+  / `FormulariosAdminListPage`.
