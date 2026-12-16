@@ -9935,3 +9935,51 @@ alumnos.
 críticos, hallazgos menores saldados en 0789 (ver E-GG-344); prueba en vivo en Vercel
 (sesión gerente, bundle `vb6df4d5`): curso "No visible" + botón "Preventa" + wizard
 renderizando OK, cerró sin crear duplicado. Deploy código: commits DGG-283 en `origin/main`.
+
+## DGG-284 · "Modo próximamente" para formularios + captación de interesados (2026-12-16, Fase A1 · migs 0791-0792)
+
+Pablo pidió poder **PAUSAR** las inscripciones de un formulario sin desactivarlo: que quien
+entre vea una pantalla branded "en breve abrimos inscripciones" con **captura de email**, y
+guardar a esos interesados para **avisarles cuando se reabra** (el aviso automático al reabrir
+es la Fase A2). Caso detonante: los cursos de **Actualización RPAC** (`curso-actualizacion`) y
+**RPA-CABA** (`curso-actualizacion-caba`) se pausan a fin de año; hoy el público vería un
+formulario abierto (mal) o un "Formulario no encontrado".
+
+**Decisiones de diseño (A1):**
+- **Flag de formulario, no de curso:** `formularios.modo_proximamente boolean` + copy opcional
+  (`proximamente_titulo`/`proximamente_cuerpo`, NULL = default del front). Es un estado de la
+  superficie pública del form, independiente de `activo`.
+- **Invariante pausado ⇒ activo=true.** La pantalla pública sólo aparece si
+  `getFormularioPorSlug` devuelve el form, y eso exige `activo=true` (+ RLS anon). Por eso
+  **pausar fuerza `activo=true`** (en `setModoProximamente`) y la RPC de captura también exige
+  `activo=true`: los tres gates (página, RLS, RPC) quedan alineados. Apagar el modo NO toca
+  `activo` (el form sigue funcionando).
+- **Captura por RPC pública SECURITY DEFINER** (`formulario_interes_registrar`), no por INSERT
+  directo de anon: la tabla `formulario_interesados` es **staff-only** (RLS `is_staff`), anon sin
+  grant (REVOKE explícito). La RPC valida email + estado del form, hace **upsert idempotente** por
+  `(formulario_id, lower(email))` y encola la confirmación **sólo en alta nueva** (atómico por
+  `RETURNING (xmax=0)`), con `admin_id=NULL` (prospecto sin administración, evita el gate de
+  tenancy — E-GG-325).
+- **Email de confirmación** = plantilla nueva `formulario-interes-confirmado`, banda transaccional
+  (prioridad 5 → carril Gmail, no SES). Saludo **genérico** (sin `{{nombre}}`; el nombre es opcional
+  y la mayoría no lo deja) → sólo usa `{{curso}}`.
+- **Fricción mínima en la captura pública:** sólo Nombre (opcional) + Email. La RPC/tabla soportan
+  `telefono` como forward-compat, pero la UI no lo pide (decisión de producto, documentada).
+- **Eventos (categoría `evento`) quedan FUERA del modo a propósito:** tienen su propia pantalla de
+  espera (`WebinarTextoEspera` en `/eventos`). Igual se blindó `WebinarInscripcionPublicaPage` para
+  no mostrar un runner sumbittable si un form-evento estuviera pausado (ver E-GG-346 #4).
+- **Defensa en profundidad multicapa:** el edge `submit-formulario` rechaza (410) un POST a un form
+  en modo próximamente (stale-tab / POST armado), y el **motor de ofrecimientos** excluye los
+  formularios pausados (mig 0792) para no quemar el aviso one-shot.
+
+**Andamiaje para A2 (inerte en A1, nada roto si A2 no llega):** `formulario_interesados.avisado_at`
++ índice parcial de pendientes. La Fase A2 agrega el trigger de reapertura (modo true→false →
+encola "inscripciones abiertas" a los interesados sin avisar) + la visibilidad de interesados en
+gerencia.
+
+**Cierre §6 (premisa inmejorable):** doble auditoría (3 agentes REVISAR + EJERCITAR e2e
+BEGIN/ROLLBACK) → **9 hallazgos, TODOS saldados in-chunk** (E-GG-346): body_text heredado que
+mentía, fan-out de `/eventos` y del motor, gating desalineado, doble-mail por carrera, REVOKE anon,
+"Hola Hola", y menores de UX. Smokes R16 (0 overloads) / R18 (e2e real de la RPC: dedup, no
+doble-mail, gates activo/modo) OK. Build+tsc limpios; types sin cambios (firma de RPC intacta).
+Ver E-GG-346 + `project_formularios_modo_proximamente` en memoria.

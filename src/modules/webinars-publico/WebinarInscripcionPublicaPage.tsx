@@ -145,6 +145,16 @@ function WebinarFormInscripcion({
       </div>
     );
   }
+  // DGG-284 §6 (fan-out B#1): si el formulario vinculado está en "modo próximamente"
+  // NO mostramos el runner (completar todo para que el envío 410 es UX rota). Eventos
+  // tiene su propia pantalla de espera (WebinarTextoEspera); acá avisamos en línea.
+  if (form.modo_proximamente) {
+    return (
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
+        Las inscripciones de esta capacitación todavía no están abiertas. Volvé en breve — ¡te esperamos!
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

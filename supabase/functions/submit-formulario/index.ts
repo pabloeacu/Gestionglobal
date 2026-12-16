@@ -1,3 +1,8 @@
+// submit-formulario v17 (DGG-284): defensa en profundidad del "modo próximamente".
+// Un formulario pausado (modo_proximamente=true) sigue activo pero NO acepta envíos:
+// la página pública ya muestra la pantalla de espera en vez del form, pero una pestaña
+// vieja o un POST crafteado podrían reenviar → se rechaza con 410. Aditivo (sólo agrega
+// una puerta de rechazo; ningún flujo válido existente cambia).
 // submit-formulario v16 (DGG-246 · obs 3 JL): restricción REAL por-campo — un
 // campo con `accept` propio (ej. la planilla de consorcios → sólo .xlsx) rechaza
 // en el SERVER los archivos fuera de esa lista (el `accept` del picker se saltea
@@ -163,12 +168,14 @@ Deno.serve(async (req) => {
 
   const { data: formulario, error: errForm } = await supabase
     .from('formularios')
-    .select('id, slug, titulo, schema, activo, publico, cierre_at, mensaje_confirmacion, redirect_url_after, notificar_a_emails, servicio_id')
+    .select('id, slug, titulo, schema, activo, publico, cierre_at, modo_proximamente, mensaje_confirmacion, redirect_url_after, notificar_a_emails, servicio_id')
     .eq('slug', payload.slug)
     .single();
   if (errForm || !formulario) return jsonError(404, `Formulario "${payload.slug}" no encontrado`);
   if (!formulario.activo) return jsonError(410, 'Este formulario ya no está disponible');
   if (formulario.cierre_at && new Date(formulario.cierre_at) < new Date()) return jsonError(410, 'Este formulario está cerrado');
+  // DGG-284 · modo próximamente: pausado = no acepta envíos (defensa en profundidad).
+  if (formulario.modo_proximamente) return jsonError(410, 'Las inscripciones de este formulario todavía no están abiertas.');
 
   const schema = formulario.schema as SchemaDef;
 

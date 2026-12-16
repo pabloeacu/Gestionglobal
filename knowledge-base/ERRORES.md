@@ -8075,3 +8075,66 @@ obligación", commit 78c054c).
   (edita), el alumno filtra por `esVisibleAlumno` (publicado=false ⇒ oculto).
 - **Fecha / módulo:** 2026-12-15 · DGG-283 (B2) · `0790` · `curso_duplicar_preventa` /
   `curso_modulos`.
+
+## E-GG-346 · "Modo próximamente" (DGG-284 A1): hallazgos de la doble auditoría §6 — fan-out + email + gating
+
+- **Síntoma:** ninguno en prod (feature nueva). Son hallazgos de la auditoría §6 (3 agentes
+  REVISAR + e2e EJERCITAR) destapados ANTES del merge y saldados en el mismo chunk (premisa
+  "inmejorable"). Se documentan por causa raíz porque varios son trampas reutilizables.
+- **Causa raíz + fix (por hallazgo):**
+  1. **(C#1, BUG real) `body_text` heredado mentía.** La plantilla `formulario-interes-confirmado`
+     tomaba `body_text` de la plantilla base `curso-inscripcion-confirmada`
+     (`"Inscripción al curso {{nombre_curso}} confirmada."`). El dispatcher SÍ manda la parte
+     text/plain; la RPC nunca pasa `{{nombre_curso}}` → el prospecto habría recibido en texto plano
+     *"Inscripción al curso  confirmada."* (dice que ya está inscripto, contradice el HTML).
+     **Fix:** override explícito de `body_text` con copy propio usando `{{curso}}`. Lección: al
+     clonar una plantilla con `SELECT ... FROM otra`, **auditar TODAS las columnas heredadas**
+     (no sólo las que overrideás), sobre todo las que el dispatcher renderiza aparte.
+  2. **(C#2, BUG latente) `body_text` faltaba en el `ON CONFLICT DO UPDATE`.** Como la fila ya
+     existía de un apply previo, el override del #1 no habría tomado en un re-run. **Fix:** agregar
+     `body_text = EXCLUDED.body_text` al DO UPDATE. Lección: en un upsert de plantilla idempotente,
+     toda columna que cambiás va en el DO UPDATE o el re-run deja el valor viejo.
+  3. **(A#9/C#3, copy) "Hola Hola".** `{{nombre}}` caía a `'Hola'` por COALESCE → con nombre vacío
+     (la mayoría) el saludo quedaba *"¡Gracias por tu interés, Hola!"* / *"Hola Hola, …"*. **Fix:**
+     la plantilla NO usa `{{nombre}}` (saludo genérico "¡Hola!"); la RPC pasa sólo `{{curso}}` y el
+     `to_nombre` cae al local-part del email si no hay nombre (nunca al literal "Hola").
+  4. **(B#1/B#2, fan-out GAP) `/eventos` ignoraba el modo.** `WebinarInscripcionPublicaPage`
+     renderiza `FormularioRunner` de un form-evento sin mirar `modo_proximamente`; y
+     `FormularioPublicoPage` redirige `categoria==='evento'` a `/eventos` ANTES del branch nuevo.
+     Un form-evento pausado habría mostrado el form entero y 410 recién al enviar (UX rota).
+     **Fix:** guard en `WebinarInscripcionPublicaPage` (si `form.modo_proximamente` → aviso en línea,
+     no runner). Eventos tiene su propia espera (`WebinarTextoEspera`); se deja así A PROPÓSITO.
+  5. **(B#3, fan-out GAP) el motor de ofrecimientos ofrecía formularios pausados.**
+     `gg_ofrecimientos_diario` (mig 0592, cron `gg-ofrecimientos-real` **ACTIVO** — la memoria lo
+     daba por dormido; se verificó en BD) recorría `categoria='evento' AND activo AND publico AND
+     publicado_notificado_at IS NULL` sin excluir `modo_proximamente`. Un evento pausado se habría
+     ofrecido y QUEMADO el aviso one-shot (al reabrir ya no dispara). **Fix (mig 0792):**
+     `AND f.modo_proximamente = false` en el WHERE del loop, insertado vía
+     `pg_get_functiondef`+`regexp_replace` para no retipear 140 líneas. Lección §6(a): un DATO/ESTADO
+     nuevo obliga a enumerar TODOS los lectores pre-existentes; el bug vive en el que lo filtra en
+     silencio.
+  6. **(A#4/A#5/B#4, gating) tres criterios desalineados.** La pantalla pública exige `activo=true`
+     (`getFormularioPorSlug` + RLS anon); la RPC exigía sólo `publico + modo`; el modal permitía
+     prender el modo con `activo=false` → el público veía "Formulario no encontrado" (justo lo que
+     la feature quería evitar). **Fix:** (a) `setModoProximamente` fuerza `activo=true` al pausar;
+     (b) la RPC agrega `activo=true` a su WHERE. Invariante: pausado ⇒ activo.
+  7. **(B#6, concurrencia) doble mail por carrera.** `v_nuevo` se calculaba con un SELECT previo
+     separado del upsert → dos submits concurrentes del mismo email veían ambos "no existe" y
+     encolaban dos confirmaciones. **Fix:** `INSERT … ON CONFLICT … RETURNING id, (xmax = 0)
+     INTO v_id, v_nuevo` (atómico: sólo el que insertó marca alta nueva).
+  8. **(B#5, R6) faltaba REVOKE anon explícito.** La tabla sólo hacía `GRANT … TO authenticated`;
+     los DEFAULT PRIVILEGES de Supabase sobre-otorgan a anon. Hoy la RLS staff-only bloquea, pero es
+     frágil. **Fix:** `REVOKE ALL ON public.formulario_interesados FROM anon, PUBLIC` (verificado:
+     0 grants de anon).
+  9. **(A#2/A#3/A#6/A#7, menores front)** email normaliza whitespace en la RPC (`btrim` tab/nl/cr);
+     la pantalla pública ante rechazo muestra aviso + "Actualizar la página" (cubre la carrera de
+     reapertura) en vez de un toast seco; `if (enviando) return` anti doble-submit; `break-words`
+     en el email de la tarjeta de éxito (360px).
+  - **Defensa en profundidad previa (ya estaba):** el edge `submit-formulario` rechaza con 410 un
+    POST a un form en modo próximamente (stale-tab / POST armado), ya que mantenemos `activo=true`.
+- **Prevención:** la doble auditoría §6 (REVISAR estático + EJERCITAR e2e BEGIN/ROLLBACK) encontró
+  #1/#2/#4/#5 que la lectura feliz no veía. El barrido de fan-out (§6-bis a) fue clave: el productor
+  (la RPC que captura) estaba bien; los bugs vivían en los LECTORES pre-existentes (plantilla base,
+  motor, página /eventos).
+- **Fecha / módulo:** 2026-12-16 · DGG-284 (A1) · `0791`+`0792` · `formulario_interes_registrar` /
+  `gg_ofrecimientos_diario` / `FormularioProximamente` / `WebinarInscripcionPublicaPage`.

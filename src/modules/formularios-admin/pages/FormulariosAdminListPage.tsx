@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   CircleSlash,
   Link2,
+  BellRing,
 } from 'lucide-react';
 import { Button, Field, Input, Modal, Select, Textarea, useConfirm } from '@/components/common';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
@@ -32,6 +33,7 @@ import {
 import type { FormularioRow } from '@/services/api/formularios';
 import { cn } from '@/lib/cn';
 import { FormulariosWebinarsTabs } from '@/modules/webinars-admin/components/FormulariosWebinarsTabs';
+import { ModoProximamenteModal } from '@/modules/formularios-admin/components/ModoProximamenteModal';
 import { humanizeError } from '@/lib/errors';
 
 const CATEGORIAS = [
@@ -54,6 +56,7 @@ export function FormulariosAdminListPage() {
   const [filtroCat, setFiltroCat] = useState<string>('');
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'activos' | 'inactivos'>('todos');
   const [modalNuevo, setModalNuevo] = useState<{ duplicarDe?: FormularioRow } | null>(null);
+  const [proximamente, setProximamente] = useState<FormularioRow | null>(null);
 
   async function recargar() {
     setLoading(true);
@@ -211,6 +214,11 @@ export function FormulariosAdminListPage() {
                     {f.activo ? <CheckCircle2 size={11} /> : <CircleSlash size={11} />}
                     {f.activo ? 'Activo' : 'Inactivo'}
                   </span>
+                  {f.modo_proximamente && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-700">
+                      <BellRing size={11} /> Próximamente
+                    </span>
+                  )}
                 </div>
                 <h2 className="font-display text-lg font-bold text-brand-ink">
                   {f.titulo}
@@ -288,6 +296,19 @@ export function FormulariosAdminListPage() {
                   <Eye size={12} /> {f.activo ? 'Desactivar' : 'Activar'}
                 </button>
                 <button
+                  onClick={() => setProximamente(f)}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium',
+                    f.modo_proximamente
+                      ? 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                      : 'border-slate-300 bg-white text-brand-ink hover:bg-slate-50',
+                  )}
+                  type="button"
+                  title="Pausar inscripciones mostrando una pantalla de espera con captura de email"
+                >
+                  <BellRing size={12} /> Próximamente
+                </button>
+                <button
                   onClick={() => onEliminar(f)}
                   className="ml-auto inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
                   type="button"
@@ -307,6 +328,17 @@ export function FormulariosAdminListPage() {
           onClose={() => setModalNuevo(null)}
           onCreado={() => {
             setModalNuevo(null);
+            void recargar();
+          }}
+        />
+      )}
+
+      {proximamente && (
+        <ModoProximamenteModal
+          formulario={proximamente}
+          onClose={() => setProximamente(null)}
+          onSaved={() => {
+            setProximamente(null);
             void recargar();
           }}
         />

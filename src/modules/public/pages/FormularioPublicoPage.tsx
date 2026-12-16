@@ -6,6 +6,7 @@ import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
 import { SiteNav } from '@/components/site/SiteNav';
 import { SiteFooter } from '@/components/site/SiteFooter';
 import { FormularioRunner } from '@/modules/public/components/FormularioRunner';
+import { FormularioProximamente } from '@/modules/public/components/FormularioProximamente';
 import { trackMetaEvent } from '@/lib/metaPixel';
 import { getConsent, onConsentChange, type ConsentValue } from '@/lib/metaConsent';
 import { useAuth } from '@/contexts/AuthContext';
@@ -110,6 +111,13 @@ export function FormularioPublicoPage() {
     // §6 DGG-134: preservar el query — sin esto, ?origen=portal se perdía en
     // el redirect y el prefill jamás corría para inscripciones a eventos.
     return <Navigate to={{ pathname: '/eventos', search: window.location.search }} replace />;
+  }
+
+  // DGG-284 · Modo próximamente: el formulario sigue activo pero las inscripciones
+  // están pausadas → en vez del form, mostramos la pantalla "próximamente" con
+  // captura de interesados. Tiene prioridad sobre el render del formulario.
+  if (!loading && formulario?.modo_proximamente) {
+    return <FormularioProximamente formulario={formulario} />;
   }
 
   return (

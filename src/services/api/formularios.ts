@@ -137,6 +137,26 @@ export async function getFormularioPorSlug(
   return ok(data);
 }
 
+// DGG-284 · Modo próximamente: registra a un interesado (captura de email de la
+// pantalla "próximamente"). La RPC es pública (anon+authenticated) y SECURITY
+// DEFINER: valida que el form esté en modo_proximamente, hace upsert idempotente
+// y encola el mail de confirmación. Devuelve ok() sin datos.
+export async function registrarInteres(input: {
+  slug: string;
+  email: string;
+  nombre?: string;
+  telefono?: string;
+}): Promise<ApiResponse<null>> {
+  const { error } = await supabase.rpc('formulario_interes_registrar', {
+    p_slug: input.slug,
+    p_email: input.email,
+    p_nombre: input.nombre?.trim() || undefined,
+    p_telefono: input.telefono?.trim() || undefined,
+  });
+  if (error) return fail('FORM_INTERES', error.message, error);
+  return ok(null);
+}
+
 export interface SubmitFormularioInput {
   slug: string;
   datos: Record<string, unknown>;

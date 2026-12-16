@@ -161,6 +161,10 @@ export interface ActualizarFormularioInput {
   notificar_a_emails?: string[];
   exige_aceptacion_terminos?: boolean;
   webinar_id?: string | null;
+  // DGG-284 · modo próximamente (pausar inscripciones mostrando pantalla de espera + captura).
+  modo_proximamente?: boolean;
+  proximamente_titulo?: string | null;
+  proximamente_cuerpo?: string | null;
 }
 
 export async function actualizarFormulario(
@@ -182,6 +186,9 @@ export async function actualizarFormulario(
   if (patch.notificar_a_emails !== undefined) update.notificar_a_emails = patch.notificar_a_emails;
   if (patch.exige_aceptacion_terminos !== undefined) update.exige_aceptacion_terminos = patch.exige_aceptacion_terminos;
   if (patch.webinar_id !== undefined) update.webinar_id = patch.webinar_id;
+  if (patch.modo_proximamente !== undefined) update.modo_proximamente = patch.modo_proximamente;
+  if (patch.proximamente_titulo !== undefined) update.proximamente_titulo = patch.proximamente_titulo;
+  if (patch.proximamente_cuerpo !== undefined) update.proximamente_cuerpo = patch.proximamente_cuerpo;
 
   const { data, error } = await supabase
     .from('formularios')
@@ -198,6 +205,25 @@ export async function toggleActivo(
   activo: boolean,
 ): Promise<ApiResponse<FormularioRow>> {
   return actualizarFormulario(id, { activo });
+}
+
+// DGG-284 · prende/apaga el modo próximamente y, opcionalmente, setea el copy de la
+// pantalla de espera. Dejar activo=true: el form sigue "activo" pero la página
+// pública muestra la pantalla próximamente + captura en vez del formulario.
+export async function setModoProximamente(
+  id: string,
+  patch: {
+    modo_proximamente: boolean;
+    proximamente_titulo?: string | null;
+    proximamente_cuerpo?: string | null;
+  },
+): Promise<ApiResponse<FormularioRow>> {
+  // §6 A#4/B#4: la pantalla pública "próximamente" sólo se muestra si el form es
+  // alcanzable (getFormularioPorSlug + RLS anon exigen activo=true). Al PAUSAR
+  // garantizamos activo=true para que la pantalla aparezca (si estuviera inactivo,
+  // el público vería "Formulario no encontrado" en vez de la espera). Apagar el
+  // modo NO toca activo (el form queda funcionando).
+  return actualizarFormulario(id, patch.modo_proximamente ? { ...patch, activo: true } : patch);
 }
 
 // 4.A · autosave silencioso del builder. Escribe en `schema_draft` (NO en

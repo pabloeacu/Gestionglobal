@@ -4492,6 +4492,48 @@ export type Database = {
           },
         ]
       }
+      formulario_interesados: {
+        Row: {
+          avisado_at: string | null
+          created_at: string
+          email: string
+          formulario_id: string
+          id: string
+          nombre: string | null
+          origen: string
+          telefono: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          avisado_at?: string | null
+          created_at?: string
+          email: string
+          formulario_id: string
+          id?: string
+          nombre?: string | null
+          origen?: string
+          telefono?: string | null
+        }
+        Update: {
+          avisado_at?: string | null
+          created_at?: string
+          email?: string
+          formulario_id?: string
+          id?: string
+          nombre?: string | null
+          origen?: string
+          telefono?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "formulario_interesados_formulario_id_fkey"
+            columns: ["formulario_id"]
+            isOneToOne: false
+            referencedRelation: "formularios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       formulario_submissions: {
         Row: {
           administracion_id: string | null
@@ -4647,9 +4689,12 @@ export type Database = {
           hero_imagen_url: string | null
           id: string
           mensaje_confirmacion: string
+          modo_proximamente: boolean
           notificar_a_emails: string[]
           orden: number
           pdf_descargable_url: string | null
+          proximamente_cuerpo: string | null
+          proximamente_titulo: string | null
           publicado_notificado_at: string | null
           publico: boolean
           redirect_url_after: string | null
@@ -4678,9 +4723,12 @@ export type Database = {
           hero_imagen_url?: string | null
           id?: string
           mensaje_confirmacion?: string
+          modo_proximamente?: boolean
           notificar_a_emails?: string[]
           orden?: number
           pdf_descargable_url?: string | null
+          proximamente_cuerpo?: string | null
+          proximamente_titulo?: string | null
           publicado_notificado_at?: string | null
           publico?: boolean
           redirect_url_after?: string | null
@@ -4708,9 +4756,12 @@ export type Database = {
           hero_imagen_url?: string | null
           id?: string
           mensaje_confirmacion?: string
+          modo_proximamente?: boolean
           notificar_a_emails?: string[]
           orden?: number
           pdf_descargable_url?: string | null
+          proximamente_cuerpo?: string | null
+          proximamente_titulo?: string | null
           publicado_notificado_at?: string | null
           publico?: boolean
           redirect_url_after?: string | null
@@ -11512,6 +11563,15 @@ export type Database = {
       federal_consultoria_tick: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      formulario_interes_registrar: {
+        Args: {
+          p_email: string
+          p_nombre?: string
+          p_slug: string
+          p_telefono?: string
+        }
+        Returns: undefined
       }
       fusionar_administraciones: {
         Args: { p_destino: string; p_origen: string }
