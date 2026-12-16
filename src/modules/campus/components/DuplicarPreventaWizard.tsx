@@ -57,6 +57,9 @@ export function DuplicarPreventaWizard({
     if (new Date(fin) <= new Date(publicar)) {
       return toast.error('La fecha de fin debe ser posterior a la de inicio.');
     }
+    if (new Date(examen) < new Date(publicar)) {
+      return toast.error('La fecha del examen no puede ser anterior al inicio del curso.');
+    }
 
     setSaving(true);
     const res = await duplicarCursoPreventa({
@@ -73,8 +76,9 @@ export function DuplicarPreventaWizard({
       toast.error(`No pudimos crear la preventa: ${humanizeError(res.error)}`);
       return;
     }
+    if (res.data.uploadWarning) toast.warning(res.data.uploadWarning);
     toast.success('Curso de preventa creado. Abriendo para que lo revises…');
-    onCreated(res.data);
+    onCreated(res.data.id);
   }
 
   return (

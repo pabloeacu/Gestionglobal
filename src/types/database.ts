@@ -11122,14 +11122,6 @@ export type Database = {
         Args: { p_clase_id: string; p_matricula_id: string }
         Returns: undefined
       }
-      curso_matricular: {
-        Args: {
-          p_administracion_id: string
-          p_curso_id: string
-          p_profile_id: string
-        }
-        Returns: string
-      }
       curso_modulos_swap_orden: {
         Args: { p_a: string; p_b: string }
         Returns: undefined

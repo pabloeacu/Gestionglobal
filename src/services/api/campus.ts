@@ -299,31 +299,11 @@ export async function getCurso(
 // ============================================================================
 // Matrículas
 // ============================================================================
-export interface MatricularInput {
-  cursoId: string;
-  profileId: string;
-  administracionId?: string | null;
-}
-
-// DGG-10: el autoservicio se cerró. La inscripción del alumno la crea staff
-// vía `asignarAlumno` (RPC curso_asignar_alumno). `matricularUsuario` queda
-// como utilitario de compat para staff (la RPC valida is_staff server-side).
-/** @deprecated §6 DGG-142 · 0 callers. La RPC `curso_matricular` no conoce
- *  `tramite_id` ni `fuente` → todo alta staff debe usar `asignarAlumno`
- *  (`curso_asignar_alumno`). Candidata a DROP en la Etapa 2. */
-export async function matricularUsuario(
-  input: MatricularInput,
-): Promise<ApiResponse<string>> {
-  const { data, error } = await supabase.rpc('curso_matricular', {
-    p_curso_id: input.cursoId,
-    p_profile_id: input.profileId,
-    // RPC SD acepta null para administracion_id; lo casteamos para el cliente
-    // generado, que tipa el param como string.
-    p_administracion_id: (input.administracionId ?? null) as unknown as string,
-  });
-  if (error) return fail('MATRICULAR', error.message, error);
-  return ok(data as string);
-}
+// DGG-10: el autoservicio se cerró. La inscripción del alumno la crea staff vía
+// `asignarAlumno` (RPC curso_asignar_alumno), que conoce tramite_id + fuente.
+// (El wrapper `matricularUsuario` / RPC `curso_matricular` se eliminó en DGG-283
+// mig 0789: estaba @deprecated, 0 callers, y su encolado directo de mail chocaba
+// con el trigger bifurcador de preventa — auditoría §6 B-H1.)
 
 export interface ListMatriculasParams {
   cursoId?: string;
@@ -767,7 +747,7 @@ export interface DuplicarPreventaInput {
 
 export async function duplicarCursoPreventa(
   input: DuplicarPreventaInput,
-): Promise<ApiResponse<string>> {
+): Promise<ApiResponse<{ id: string; uploadWarning: string | null }>> {
   const { data, error } = await (supabase.rpc as any)('curso_duplicar_preventa', {
     p_curso_id: input.cursoId,
     p_titulo: input.titulo,
@@ -780,20 +760,28 @@ export async function duplicarCursoPreventa(
 
   // Subidas opcionales (post-clon: ya tenemos el id del curso nuevo). Best-effort:
   // el curso YA existe y es válido sin ellas, así que un fallo de subida no
-  // aborta la operación — el usuario puede resubir desde el editor del curso.
+  // aborta la operación. Pero NO lo tragamos en silencio (auditoría §6 A-A): se
+  // devuelve un uploadWarning para que el wizard avise y el gerente resuba.
   const patch: { programa_url?: string; banner_url?: string } = {};
+  const fallidas: string[] = [];
   if (input.programaFile) {
     const up = await uploadCampusMedia('curso-programa', newId, input.programaFile);
     if (up.ok) patch.programa_url = up.data;
+    else fallidas.push('el programa');
   }
   if (input.bannerFile) {
     const up = await uploadCampusMedia('curso-banner', newId, input.bannerFile);
     if (up.ok) patch.banner_url = up.data;
+    else fallidas.push('el banner');
   }
   if (Object.keys(patch).length > 0) {
-    await actualizarCurso(newId, patch);
+    const upd = await actualizarCurso(newId, patch);
+    if (!upd.ok) fallidas.push('las imágenes');
   }
-  return ok(newId);
+  const uploadWarning = fallidas.length
+    ? `El curso se creó, pero no pudimos subir ${fallidas.join(' ni ')}. Resubilo desde el editor del curso.`
+    : null;
+  return ok({ id: newId, uploadWarning });
 }
 
 // Módulos
