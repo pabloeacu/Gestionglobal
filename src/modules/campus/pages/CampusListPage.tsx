@@ -38,6 +38,7 @@ import {
   type MatriculaListItem,
 } from '@/services/api/campus';
 import { CursoCard } from '../components/CursoCard';
+import { DuplicarPreventaWizard } from '../components/DuplicarPreventaWizard';
 import { humanizeError } from '@/lib/errors';
 
 type ModFilter = Modalidad | 'todos';
@@ -53,6 +54,8 @@ export function CampusListPage() {
   const [modalidad, setModalidad] = useState<ModFilter>('todos');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  // DGG-283 · curso base elegido para abrir el wizard "Duplicar para preventa".
+  const [preventaCurso, setPreventaCurso] = useState<CursoListItem | null>(null);
   const confirm = useConfirm();
 
   async function load() {
@@ -240,12 +243,24 @@ export function CampusListPage() {
                   to={`/gerencia/campus/${c.id}`}
                   onDuplicate={() => void handleDuplicate(c)}
                   duplicating={duplicatingId === c.id}
+                  onDuplicarPreventa={() => setPreventaCurso(c)}
                 />
               ))}
             </div>
           )}
         </div>
       </section>
+
+      {/* DGG-283 · Wizard de duplicado para preventa */}
+      <DuplicarPreventaWizard
+        open={preventaCurso !== null}
+        curso={preventaCurso}
+        onClose={() => setPreventaCurso(null)}
+        onCreated={(newId) => {
+          setPreventaCurso(null);
+          window.location.assign(`/gerencia/campus/${newId}`);
+        }}
+      />
 
       {/* Lista compacta de últimas matrículas */}
       {!loading && matriculas.length > 0 && (

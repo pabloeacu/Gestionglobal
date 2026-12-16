@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Clock, Copy, GraduationCap, Loader2, Users } from 'lucide-react';
+import { Clock, Copy, GraduationCap, Loader2, Rocket, Users } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import {
   MODALIDAD_LABEL,
@@ -26,6 +26,8 @@ interface CursoCardProps {
   onDuplicate?: () => void;
   /** Spinner + disabled mientras se está clonando este curso. */
   duplicating?: boolean;
+  /** DGG-283 · Si se provee, muestra el botón "Preventa" (abre el wizard). */
+  onDuplicarPreventa?: () => void;
 }
 
 // Tarjeta de curso para el catálogo (staff y alumno).
@@ -35,6 +37,7 @@ export function CursoCard({
   className,
   onDuplicate,
   duplicating,
+  onDuplicarPreventa,
 }: CursoCardProps) {
   return (
     <Link
@@ -60,26 +63,46 @@ export function CursoCard({
             />
           </div>
         )}
-        {onDuplicate && (
-          <button
-            type="button"
-            disabled={duplicating}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              if (!duplicating) onDuplicate();
-            }}
-            title="Duplicar curso (copia borrador, sin alumnos)"
-            aria-label="Duplicar curso"
-            className="absolute left-3 top-3 z-10 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-brand-ink shadow-sm ring-1 ring-slate-200 backdrop-blur transition hover:bg-white hover:text-brand-cyan disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {duplicating ? (
-              <Loader2 size={12} className="animate-spin" />
-            ) : (
-              <Copy size={12} />
+        {(onDuplicate || onDuplicarPreventa) && (
+          <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-1.5">
+            {onDuplicate && (
+              <button
+                type="button"
+                disabled={duplicating}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!duplicating) onDuplicate();
+                }}
+                title="Duplicar curso (copia borrador, sin alumnos)"
+                aria-label="Duplicar curso"
+                className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-brand-ink shadow-sm ring-1 ring-slate-200 backdrop-blur transition hover:bg-white hover:text-brand-cyan disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {duplicating ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Copy size={12} />
+                )}
+                {duplicating ? 'Duplicando…' : 'Duplicar'}
+              </button>
             )}
-            {duplicating ? 'Duplicando…' : 'Duplicar'}
-          </button>
+            {onDuplicarPreventa && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onDuplicarPreventa();
+                }}
+                title="Duplicar para preventa (sin videos, no visible, auto-publica por fecha)"
+                aria-label="Duplicar para preventa"
+                className="inline-flex items-center gap-1 rounded-full bg-brand-cyan/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm ring-1 ring-brand-cyan/40 backdrop-blur transition hover:bg-brand-cyan"
+              >
+                <Rocket size={12} />
+                Preventa
+              </button>
+            )}
+          </div>
         )}
         <div className="absolute right-3 top-3 flex flex-col items-end gap-1">
           <span

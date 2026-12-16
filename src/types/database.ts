@@ -11036,6 +11036,16 @@ export type Database = {
         Returns: string
       }
       curso_duplicar: { Args: { p_curso_id: string }; Returns: string }
+      curso_duplicar_preventa: {
+        Args: {
+          p_curso_id: string
+          p_despublicar_at: string
+          p_fecha_examen: string
+          p_publicar_at: string
+          p_titulo: string
+        }
+        Returns: string
+      }
       curso_encuentro_reconciliar_asistencia: {
         Args: { p_encuentro_id: string; p_participantes: Json }
         Returns: Json

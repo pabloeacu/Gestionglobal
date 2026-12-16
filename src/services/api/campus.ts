@@ -742,6 +742,60 @@ export async function duplicarCurso(cursoId: string): Promise<ApiResponse<string
   return ok(data as string);
 }
 
+// DGG-283 · "Duplicar para preventa": clona un curso para abrir la preventa del
+// año siguiente. Reusa el clon profundo de `curso_duplicar` y le aplica los
+// ajustes de preventa en la RPC `curso_duplicar_preventa` (backend 0788):
+//   · SIN videos (youtube_url vaciado — las clases se graban nuevas)
+//   · sin banner, sin programa, sin sala de clases (se cargan nuevos)
+//   · título/slug/fechas del año nuevo + jurisdicción preservada
+//   · examen "candado" (habilitación futura → no se abre al publicarse)
+//   · nace activo=false (No visible = matriculable, sin acceso) y auto-publica
+//     en `publicar_at` vía el cron gg_cursos_visibilizar_por_fecha.
+// Programa/banner son opcionales: se suben DESPUÉS del clon (ya con el id nuevo).
+export interface DuplicarPreventaInput {
+  cursoId: string;
+  titulo: string;
+  /** ISO timestamptz — fecha de inicio/publicación (auto-visibiliza ese día). */
+  publicarAt: string;
+  /** ISO timestamptz — habilitación del examen (candado; se ajusta después). */
+  fechaExamen: string;
+  /** ISO timestamptz — fecha de fin (finaliza el curso). */
+  despublicarAt: string;
+  programaFile?: File | null;
+  bannerFile?: File | null;
+}
+
+export async function duplicarCursoPreventa(
+  input: DuplicarPreventaInput,
+): Promise<ApiResponse<string>> {
+  const { data, error } = await (supabase.rpc as any)('curso_duplicar_preventa', {
+    p_curso_id: input.cursoId,
+    p_titulo: input.titulo,
+    p_publicar_at: input.publicarAt,
+    p_fecha_examen: input.fechaExamen,
+    p_despublicar_at: input.despublicarAt,
+  });
+  if (error) return fail('CURSO_DUPLICAR_PREVENTA', error.message, error);
+  const newId = data as string;
+
+  // Subidas opcionales (post-clon: ya tenemos el id del curso nuevo). Best-effort:
+  // el curso YA existe y es válido sin ellas, así que un fallo de subida no
+  // aborta la operación — el usuario puede resubir desde el editor del curso.
+  const patch: { programa_url?: string; banner_url?: string } = {};
+  if (input.programaFile) {
+    const up = await uploadCampusMedia('curso-programa', newId, input.programaFile);
+    if (up.ok) patch.programa_url = up.data;
+  }
+  if (input.bannerFile) {
+    const up = await uploadCampusMedia('curso-banner', newId, input.bannerFile);
+    if (up.ok) patch.banner_url = up.data;
+  }
+  if (Object.keys(patch).length > 0) {
+    await actualizarCurso(newId, patch);
+  }
+  return ok(newId);
+}
+
 // Módulos
 export async function crearModulo(
   cursoId: string,
