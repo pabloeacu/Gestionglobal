@@ -16,7 +16,6 @@ import {
   Input,
   Select,
   Skeleton,
-  useConfirm,
 } from '@/components/common';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
 import { IllustratedEmpty } from '@/components/brand/IllustratedEmpty';
@@ -38,6 +37,7 @@ import {
   type MatriculaListItem,
 } from '@/services/api/campus';
 import { CursoCard } from '../components/CursoCard';
+import { CopiarCursoModal } from '../components/CopiarCursoModal';
 import { DuplicarPreventaWizard } from '../components/DuplicarPreventaWizard';
 import { humanizeError } from '@/lib/errors';
 
@@ -56,7 +56,8 @@ export function CampusListPage() {
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   // DGG-283 · curso base elegido para abrir el wizard "Duplicar para preventa".
   const [preventaCurso, setPreventaCurso] = useState<CursoListItem | null>(null);
-  const confirm = useConfirm();
+  // DGG-283 · curso elegido en el selector de modo de copia (completo / preventa).
+  const [copiarCurso, setCopiarCurso] = useState<CursoListItem | null>(null);
 
   async function load() {
     setLoading(true);
@@ -87,16 +88,10 @@ export function CampusListPage() {
     () => void load(),
   );
 
+  // DGG-283 · El modal de selección (CopiarCursoModal) ya explica qué hace
+  // cada opción, así que el duplicado completo corre directo al elegirlo —
+  // sin un segundo confirm redundante.
   async function handleDuplicate(curso: CursoListItem) {
-    const okc = await confirm({
-      title: 'Duplicar curso',
-      message:
-        `Se creará una copia NO VISIBLE de "${curso.titulo}" con todo el material ` +
-        '(módulos, clases, examen, condiciones, encuentros, bibliografía y encuestas). ' +
-        'NO se copian los alumnos matriculados. Después la editás y la hacés visible.',
-      confirmLabel: 'Duplicar',
-    });
-    if (!okc) return;
     setDuplicatingId(curso.id);
     const res = await duplicarCurso(curso.id);
     setDuplicatingId(null);
@@ -241,15 +236,30 @@ export function CampusListPage() {
                   key={c.id}
                   curso={c}
                   to={`/gerencia/campus/${c.id}`}
-                  onDuplicate={() => void handleDuplicate(c)}
+                  onCopiar={() => setCopiarCurso(c)}
                   duplicating={duplicatingId === c.id}
-                  onDuplicarPreventa={() => setPreventaCurso(c)}
                 />
               ))}
             </div>
           )}
         </div>
       </section>
+
+      {/* DGG-283 · Selector de modo de copia (completo / preventa) */}
+      <CopiarCursoModal
+        open={copiarCurso !== null}
+        curso={copiarCurso}
+        onClose={() => setCopiarCurso(null)}
+        onCompleto={() => {
+          const c = copiarCurso;
+          setCopiarCurso(null);
+          if (c) void handleDuplicate(c);
+        }}
+        onPreventa={() => {
+          setPreventaCurso(copiarCurso);
+          setCopiarCurso(null);
+        }}
+      />
 
       {/* DGG-283 · Wizard de duplicado para preventa */}
       <DuplicarPreventaWizard
