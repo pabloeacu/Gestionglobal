@@ -511,6 +511,13 @@ export type UpdateTramitePatch = Partial<{
   titulo: string;
   descripcion: string | null;
   categoria: TramiteCategoria;
+  // E-GG-348 (R14) · servicio editable post-alta. Antes `servicio_id` solo se
+  // seteaba al activar la solicitud (`solicitud_activar`) y quedaba congelado:
+  // al reclasificar un trámite por metadata (cambiar titulo+categoria) el H1 del
+  // detalle (`servicio?.nombre ?? titulo`), la ficha y el PDF seguían mostrando
+  // el servicio original. Es un UPDATE seguro (sin caché denormalizada; los
+  // triggers de efecto lateral son `UPDATE OF estado`; RLS staff lo permite).
+  servicio_id: string | null;
   prioridad: TramitePrioridad;
   estado: TramiteEstado;
   administracion_id: string | null;

@@ -8193,3 +8193,46 @@ obligación", commit 78c054c).
 - **Fecha / módulo:** 2026-12-16 · DGG-284 (A2) · `0793` · `formulario_reapertura_avisar` (trigger) /
   `formulario_interes_registrar` (re-arm) / `formulario_interesados_conteos` / `ModoProximamenteModal`
   / `FormulariosAdminListPage`.
+
+## E-GG-348 · Reclasificar un trámite por metadata NO cambia el servicio → "en un lugar cambió y en otro no" (hueco R14)
+- **Síntoma:** (reporte Pablo, 2026-12-17) El cliente Davila Yaina completó el formulario de
+  **consultoría jurídica** cuando debía ser el **curso de actualización RPAC**. JL (adm.saveriano)
+  lo admitió igual y reclasificó el trámite `TRM-2026-00340` por el drawer "Editar metadata":
+  cambió el **título** → "Curso de Actualización RPAC (Pcia. de Bs. As.) · Davila Yaina" y la
+  **categoría** → `curso`. La **grilla** quedó bien ("Curso" + título nuevo), pero el **detalle
+  seguía mostrando "Consulta jurídica"** como encabezado. "En un lugar cambió y en otro no."
+- **Causa raíz (hueco de Regla 14 — paridad columna-grilla ↔ control de edición):** el drawer
+  `TrackingMetadataDrawer` editaba `titulo`, `categoria`, prioridad, admin, consorcio y solicitante,
+  **pero NO `servicio_id`** (sólo se seteaba al activar la solicitud, en `solicitud_activar`, y
+  quedaba congelado). Y las superficies leen campos distintos:
+  - **Grilla / kanban / portal cliente** → `categoria` + `titulo` (editables) → reflejaron el cambio.
+  - **Detalle (H1 `data.servicio?.nombre ?? data.titulo`), ficha "Servicio", PDF, cola de
+    moderación, notifs a gerentes, y el aviso de "nuevo avance" al cliente (email/push/campanita,
+    `COALESCE(servicio.nombre, titulo)`)** → resuelven el servicio **en vivo** por `servicio_id`,
+    que quedó en "Consulta jurídica". Quedaban stale, y el `titulo` editado ni se mostraba en el
+    detalle (sólo cae a `titulo` si `servicio_id` es NULL). Además, incoherencia **aviso↔display
+    (R19/§6-e):** el cliente recibiría "Nuevo avance: «Consulta jurídica»" pero en el portal ve el
+    título/categoría nuevos.
+  - El servicio no es sólo un cartel: maneja **vigencia** (consulta 4m vs curso 12m), el **flujo de
+    cierre** (un curso emite certificado), detección de duplicados y el prefill del comprobante.
+- **Fix:**
+  1. **Estructural (R14):** `servicio_id` ahora es editable en el drawer. `UpdateTramitePatch` suma
+     `servicio_id: string | null` (`services/api/tramites.ts`); el drawer suma el `<Select>`
+     "Servicio" (catálogo `listServiciosActivos`, activos ordenados por `orden`), precarga el actual
+     y conserva el servicio inactivo en las opciones para no blanquearlo. Sin RPC ni migración:
+     `updateTramite` ya hace `.update(patch)` genérico; RLS staff lo permite; los triggers de efecto
+     lateral son `UPDATE OF estado`, así que un patch de sólo `servicio_id` no los dispara (auditoría
+     §6 confirmó 0 invariantes que asuman `servicio_id` inmutable; sin caché denormalizada → todos
+     los lectores se auto-corrigen al repuntar). `categoria` se deja independiente (no hay mapeo
+     servicio→categoría en TS; el único mapeo es por `slug` en SQL; el gerente ya edita ambos en el
+     mismo drawer).
+  2. **Reparación de datos:** se repuntó `TRM-2026-00340.servicio_id` → "Curso de Actualización RPAC
+     (Pcia. de Bs. As.)" (`3d5f7563…`, vigencia 12m). `categoria` ya era `curso` → coherente. Esto
+     auto-corrige detalle/ficha/PDF/moderación/notifs y el aviso al cliente. (Barrido transversal:
+     era el ÚNICO trámite con mismatch categoría↔servicio; no hubo backfill masivo.)
+- **Prevención:** R14 al pie de la letra — toda columna persistida visible en una grilla/detalle de
+  gerencia necesita su control de edición alcanzable. La doble auditoría §6 (fan-out de lectores de
+  `servicio_id` + seguridad del UPDATE + forma del selector) mapeó las ~26 superficies y confirmó
+  que repuntar el servicio es seguro y suficiente.
+- **Fecha / módulo:** 2026-12-17 · DGG-285 · `TrackingMetadataDrawer` / `services/api/tramites.ts`
+  (`UpdateTramitePatch`) · reparación de datos de `TRM-2026-00340`.

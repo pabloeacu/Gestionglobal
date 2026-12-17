@@ -42,6 +42,10 @@ import {
   listConsorciosByAdministracion,
   type ConsorcioRow,
 } from '@/services/api/consorcios';
+import {
+  listServiciosActivos,
+  type ServicioListItem,
+} from '@/services/api/servicios';
 import type { TrackingDetail } from '@/services/api/trackings';
 
 interface Props {
@@ -56,6 +60,7 @@ interface Props {
 interface FormState {
   titulo: string;
   descripcion: string;
+  servicio_id: string; // '' = sin servicio
   categoria: TramiteCategoria;
   prioridad: TramitePrioridad;
   vence_at: string; // YYYY-MM-DD (input type=date)
@@ -91,6 +96,7 @@ function buildInitial(t: TrackingDetail): FormState {
   return {
     titulo: t.titulo ?? '',
     descripcion: t.descripcion ?? '',
+    servicio_id: t.servicio_id ?? '',
     categoria: (t.categoria as TramiteCategoria) ?? 'otro',
     prioridad: (t.prioridad as TramitePrioridad) ?? 'normal',
     vence_at: isoToDateInput(t.vence_at),
@@ -115,8 +121,10 @@ export function TrackingMetadataDrawer({
   const [initial, setInitial] = useState<FormState>(() => buildInitial(tracking));
   const [admins, setAdmins] = useState<AdministracionListItem[]>([]);
   const [consorcios, setConsorcios] = useState<ConsorcioRow[]>([]);
+  const [servicios, setServicios] = useState<ServicioListItem[]>([]);
   const [loadingAdmins, setLoadingAdmins] = useState(false);
   const [loadingConsorcios, setLoadingConsorcios] = useState(false);
+  const [loadingServicios, setLoadingServicios] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Reset on (re)open con datos frescos del tracking — si el usuario abrió,
@@ -137,6 +145,19 @@ export function TrackingMetadataDrawer({
       const res = await listAdministraciones({ limit: 500 });
       setLoadingAdmins(false);
       if (res.ok) setAdmins(res.data.rows);
+    })();
+  }, [open]);
+
+  // E-GG-348 · catálogo de servicios activos para el selector editable. Mismo
+  // patrón que administraciones (carga al abrir). `listServiciosActivos` ya
+  // filtra `activo=true` y ordena por `orden` (convención del alta / `/servicios`).
+  useEffect(() => {
+    if (!open) return;
+    setLoadingServicios(true);
+    void (async () => {
+      const res = await listServiciosActivos();
+      setLoadingServicios(false);
+      if (res.ok) setServicios(res.data);
     })();
   }, [open]);
 
@@ -177,6 +198,19 @@ export function TrackingMetadataDrawer({
     );
   }, [form, initial]);
 
+  // Opciones del selector de servicio = activos del catálogo. Si el servicio
+  // actual del trámite está INACTIVO no vendría en la lista → lo agregamos para
+  // no blanquear el valor cargado (el Select perdería una opción inexistente y
+  // marcaría dirty falso). Se muestra como "(inactivo)" pero se conserva.
+  const servicioOpts = useMemo(() => {
+    const opts = servicios.map((s) => ({ id: s.id, label: s.nombre }));
+    const cur = tracking.servicio;
+    if (cur && !opts.some((o) => o.id === cur.id)) {
+      opts.unshift({ id: cur.id, label: `${cur.nombre} (inactivo)` });
+    }
+    return opts;
+  }, [servicios, tracking.servicio]);
+
   async function handleClose() {
     if (!dirty) {
       onClose();
@@ -205,6 +239,9 @@ export function TrackingMetadataDrawer({
     }
     if (form.categoria !== initial.categoria) {
       patch.categoria = form.categoria;
+    }
+    if (form.servicio_id !== initial.servicio_id) {
+      patch.servicio_id = form.servicio_id || null;
     }
     if (form.prioridad !== initial.prioridad) {
       patch.prioridad = form.prioridad;
@@ -294,6 +331,34 @@ export function TrackingMetadataDrawer({
             placeholder="Contexto del trámite, observaciones del cliente…"
             rows={4}
           />
+        </Field>
+
+        {/* E-GG-348 (R14) · El servicio define el encabezado del detalle
+            (H1 = servicio.nombre), la ficha, el PDF y el flujo de cierre
+            (vigencia, certificado). Si se reclasifica un trámite hay que
+            cambiarlo acá para que todas las superficies queden coherentes —
+            antes sólo se podía editar título/categoría y el servicio quedaba
+            congelado del alta. */}
+        <Field
+          label="Servicio"
+          hint={
+            loadingServicios
+              ? 'Cargando…'
+              : 'Define el encabezado del detalle, la ficha y el flujo de cierre'
+          }
+        >
+          <Select
+            value={form.servicio_id}
+            onChange={(e) => setField('servicio_id', e.target.value)}
+            disabled={loadingServicios}
+          >
+            <option value="">— Sin servicio —</option>
+            {servicioOpts.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
         </Field>
 
         <div className="grid grid-cols-2 gap-3">

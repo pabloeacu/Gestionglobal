@@ -10022,3 +10022,33 @@ normal, stranding pausar→desactivar→reactivar, recurrencia N→N+1) → **6 
 in-chunk** (E-GG-347), 2 de ellos media (recurrencia + stranding). Smokes R16 (0 overloads) / R17
 (trigger SECDEF) / R18 (e2e real) OK; A1 no regresó (confirmación nueva sigue saliendo). Build+tsc
 limpios; types regenerados (RPC conteos nueva). Prueba en vivo: pendiente del deploy.
+
+## DGG-285 · Servicio editable en el drawer de metadata del trámite (reclasificación completa)
+
+**Contexto (reporte Pablo 2026-12-17 · E-GG-348):** un cliente completó el formulario equivocado
+(consultoría jurídica en vez del curso de actualización RPAC). JL lo admitió y reclasificó el
+trámite por metadata (título + categoría), pero el **servicio** quedó congelado del alta, así que
+el detalle seguía mostrando "Consulta jurídica" ("en un lugar cambió y en otro no"). Hueco de R14:
+columna visible (`servicio_id`, que alimenta H1/ficha/PDF/avisos) sin control de edición.
+
+**Decisión:** `servicio_id` pasa a ser **editable** en `TrackingMetadataDrawer` (nuevo `<Select>`
+"Servicio" con el catálogo de servicios activos). Fundamentos:
+- **El servicio es la fuente del "tipo" en el detalle** (H1 = `servicio.nombre`), la ficha, el PDF
+  y el flujo de cierre (vigencia, certificado). Para reclasificar de verdad hay que poder cambiarlo.
+- **No se voltea la precedencia del H1** (`servicio.nombre ?? titulo`) — está bien que el detalle
+  muestre el servicio; el problema era que no se podía cambiar. (Si se quiere título libre, se puede
+  dejar el servicio en "— Sin servicio —" y el H1 cae a `titulo`.)
+- **UPDATE directo seguro** (auditoría §6): no hay caché denormalizada de servicio en `tramites`
+  (todo se resuelve en vivo por el JOIN); la RLS staff permite el cambio; los triggers de efecto
+  lateral son `UPDATE OF estado` (un patch de sólo `servicio_id` no los dispara); FK satisfecha.
+  Sin RPC ni migración — alcanza con sumar `servicio_id` a `UpdateTramitePatch`.
+- **`categoria` queda independiente** (NO auto-sync): el único mapeo servicio→categoría vive en SQL
+  por `slug` (`solicitud_activar`), no en TS; replicarlo por `codigo` sería una 2ª fuente de verdad
+  con riesgo de drift. El gerente edita servicio y categoría en el mismo drawer y los alinea a mano.
+- **Reparación del caso:** `TRM-2026-00340` repunteado a "Curso de Actualización RPAC" (categoría ya
+  era `curso`). Era el único trámite con mismatch categoría↔servicio (barrido transversal).
+
+**Cierre §6:** doble auditoría (3 agentes: fan-out de ~26 lectores de `servicio_id` + seguridad del
+UPDATE en trámite abierto + forma del selector) → repuntar el servicio es seguro y auto-corrige
+todas las superficies, incluido el aviso de "nuevo avance" al cliente (sana la incoherencia
+aviso↔display R19/§6-e). Build+tsc limpios (sin migración → sin regen de types).
