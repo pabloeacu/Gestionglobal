@@ -8236,3 +8236,73 @@ obligación", commit 78c054c).
   que repuntar el servicio es seguro y suficiente.
 - **Fecha / módulo:** 2026-12-17 · DGG-285 · `TrackingMetadataDrawer` / `services/api/tramites.ts`
   (`UpdateTramitePatch`) · reparación de datos de `TRM-2026-00340`.
+
+## E-GG-349 · El ingesto del padrón RPAC suscribía a LexPH sólo a los legajos NUEVOS → reconcile incompleto
+- **Síntoma:** (consulta Pablo, 2026-12-21) "cada dato que se integra desde el Google Sheet del
+  padrón RPAC, ¿queda automáticamente como suscriptor de LexPH?". Investigando: de los 2.967
+  prospectos `origen='padron_pba'`, 218 NO estaban en `lexph_suscriptores`; de esos, **27 tenían
+  email real, no suprimido, no baja** — genuinamente deberían estar suscriptos y no lo estaban.
+- **Causa raíz:** `prospectos_reimport_aplicar(p_rows jsonb)` (el RPC que alimenta la edge
+  `prospectos-reimport-padron`) SÍ suscribía a LexPH, pero el `insert into lexph_suscriptores`
+  corría **DESPUÉS** del `delete from _stage ... where exists (prospecto_padron)` que deduplica por
+  legajo. Es decir: sólo suscribía a los legajos **nuevos** de cada corrida. Todo legajo ya visto
+  en una corrida previa (la enorme mayoría del padrón, estable corrida a corrida) nunca se
+  re-evaluaba para LexPH. El 92,7% de cobertura observado era incidental (2.686 habían entrado por
+  el backfill one-off `origen='captacion'` del 2026-11-07, no por el ingesto). Hueco estructural
+  sólo cerrable con backfill + reordenar el subscribe.
+- **Fix (mig 0794 + 0795, DGG-286):**
+  1. Mover el CTE `nl` (insert a `lexph_suscriptores`, `origen='padron_pba'`) a **ANTES** del dedup
+     `prospecto_padron` → cada corrida reconcilia TODO el stage contra LexPH, no sólo lo nuevo
+     (idempotente: `on conflict (email_norm) do nothing` + `not exists` contra lexph y
+     `email_suppression`). Smoke R18 (BEGIN/ROLLBACK): `existing_reconciled=1` (un legajo ya en
+     padrón ahora sí se suscribe), opt-out respetado (`supp_sub=0`).
+  2. **Backfill one-off** de los 27: `INSERT ... SELECT` de prospectos padron_pba con email real,
+     no `@padron.invalid`, no suprimido, no baja, no ya en lexph. Post-apply: `gap_real=0`,
+     lexph `origen='padron_pba'` 39→66.
+  3. **Defensa-en-profundidad (0795):** el CTE `nl` ahora además excluye explícitamente emails cuyo
+     prospecto esté en baja (`estado_captacion='baja' or baja_at`), en paridad con el backfill — no
+     depender sólo del invariante "baja ⇒ fila en `email_suppression`" (que E-GG-350 probó frágil).
+  4. **Silenciar el aviso a staff:** `lexph_suscriptor_confirmado_trg()` sumó `'padron_pba'` a la
+     exclusión (`not in ('cliente','captacion','padron_pba')`) — el padrón es captación masiva en
+     frío, no un alta orgánica; pingaba la campanita de gerencia por cada confirmado. Smoke: insert
+     padron_pba ⇒ 0 `notificaciones_internas`; control web_lexph ⇒ 2 (staff). No borra avisos ya
+     emitidos; corta ruido futuro.
+- **Prevención:** R19 / §6-a (fan-out de productor↔lector): que el productor cree el dato no alcanza;
+  el subscribe tiene que correr sobre el **universo completo** del stage, no sobre el delta. Un
+  mecanismo de reconcile que sólo mira "lo nuevo" deja huecos que sólo un backfill cierra.
+- **Fecha / módulo:** 2026-12-21 · DGG-286 · `prospectos_reimport_aplicar` /
+  `lexph_suscriptor_confirmado_trg` · migs 0794 + 0795.
+
+## E-GG-350 · Bounces/quejas de SES guardados con el `From` crudo (`Nombre <addr>`) → supresión bypasseada + hard-bounces activos en LexPH
+- **Síntoma:** (destapado por la auditoría §6 de DGG-286, 2026-12-21, confirmado independientemente)
+  66 filas en `email_suppression` con el **header From completo** en vez del email bare:
+  `constanza tettamanti <constanza@adctettamanti.com.ar>`,
+  `=?utf-8?q?administraci=c3=b3n_alcaraz?= <alcaraz.adm@gmail.com>`, etc. Los gates de supresión
+  (`email_esta_suprimido` / `email_bloqueado_total`) matchean por email bare → esas 66 **no
+  frenaban nada**. Peor: de los 63 hard-bounce así guardados, el UPDATE a lexph/prospectos del
+  propio ingestor usaba el email malformado → **nunca los ponía en baja** → seguían ACTIVOS como
+  suscriptores de LexPH. Impacto real medido: **57 de esas casillas recibieron la Edición N°5 del
+  newsletter el mismo 21/12** (41 delivered + 16 opened) antes del fix — exactamente el daño que
+  causaba el bypass (mailear a gente que rebotó/se quejó = riesgo de reputación del carril SES).
+- **Causa raíz:** `ses_feedback_ingest(...)` normalizaba el remitente con sólo
+  `v_norm := lower(btrim(coalesce(v_email, '')))` — nunca extraía el `<addr>` del header From que
+  SNS/SES entrega como `Nombre <addr>` o MIME-encoded. El mismo crudo iba al `email` del log de
+  eventos y al loop de supresión.
+- **Fix (mig 0796, DGG-287, 100% DB-side — R7-safe, sin redeploy de edge):**
+  1. **Endurecer** `ses_feedback_ingest`: `v_norm := lower(btrim(coalesce(substring(v_email from
+     '<([^>]+)>'), v_email, '')))` (y lo mismo para el `email` del insert a `ses_feedback_events`).
+     `substring(... from '<([^>]+)>')` devuelve NULL si no hay brackets → coalesce cae al valor
+     original → preserva el comportamiento para remitentes ya bare.
+  2. **Backfill** de las 66: (a) crear/mergear la fila bare (preservando `motivo` hard y `queja` vía
+     el mismo `motivo_es_hard`), (b) `UPDATE lexph_suscriptores estado='baja'` para las 63 activas,
+     (c) `UPDATE prospectos estado_captacion='baja'` espejo, (d) `DELETE` de las filas malformadas
+     sólo cuando ya existe su equivalente bare.
+  - Smoke e2e (BEGIN/ROLLBACK contra datos reales): 66 afectadas → 0 malformadas restantes, 66 bare
+    presentes, 0 lexph afectados aún activos; función sintética con `Nombre <addr>` ⇒ suprime el
+    bare (no el crudo) y pone lexph en baja. Post-apply: `malformadas_restantes=0`,
+    `ses_feedback_ingest_firmas=1` (R16), 0 overloads ambiguos global.
+- **Prevención:** §6-a/§6-e — un ingestor de feedback de proveedor debe **normalizar al email
+  canónico** (bare, lower, sin display name) ANTES de escribir supresión Y de propagar la baja, o
+  el dato queda invisible para los lectores que matchean por bare. Smell check: cualquier
+  `email_suppression.email` que contenga `<`, `>` o espacio es un bug de ingesta.
+- **Fecha / módulo:** 2026-12-21 · DGG-287 · `ses_feedback_ingest` · mig 0796.

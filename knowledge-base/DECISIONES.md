@@ -10052,3 +10052,55 @@ columna visible (`servicio_id`, que alimenta H1/ficha/PDF/avisos) sin control de
 UPDATE en trámite abierto + forma del selector) → repuntar el servicio es seguro y auto-corrige
 todas las superficies, incluido el aviso de "nuevo avance" al cliente (sana la incoherencia
 aviso↔display R19/§6-e). Build+tsc limpios (sin migración → sin regen de types).
+
+## DGG-286 · El ingesto del padrón RPAC auto-suscribe a LexPH de forma idempotente (reconcile) + backfill
+
+**Contexto (consulta Pablo 2026-12-21):** el proceso recurrente que lee el Google Sheet del padrón
+RPAC para alimentar Captación PBA (`prospectos`, `origen='padron_pba'`) ¿deja a cada matriculado
+nuevo también como suscriptor de LexPH? Pablo: "si no es así, debería". Investigación (E-GG-349):
+suscribía SÓLO a los legajos nuevos de cada corrida (el subscribe corría después del dedup por
+legajo), así que la mayoría del padrón nunca se re-evaluaba; 27 prospectos con email real quedaban
+fuera de LexPH.
+
+**Decisión:** **sí, el padrón RPAC auto-suscribe a LexPH** (es audiencia profesional afín al
+newsletter de PH), y el mecanismo se endurece para ser un **reconcile idempotente**, no un
+"sólo lo nuevo":
+- **Reordenar** el subscribe (`prospectos_reimport_aplicar`) a ANTES del dedup `prospecto_padron` →
+  cada corrida reconcilia TODO el stage contra `lexph_suscriptores` (idempotente vía
+  `on conflict do nothing` + `not exists`). Mig 0794.
+- **Backfill one-off** de los 27 ya cargados pero faltantes (email real, no suprimido, no baja).
+- **Respeto absoluto del opt-out:** el subscribe nunca reactiva a nadie suprimido o en baja; además
+  se agrega guarda defensa-en-profundidad contra prospecto en baja sin fila de supresión (mig 0795),
+  sin confiar sólo en el invariante "baja ⇒ `email_suppression`".
+- **Silenciar la campanita de staff** para `origen='padron_pba'` (captación masiva en frío, no alta
+  orgánica) sumándolo a la exclusión del trigger `lexph_suscriptor_confirmado_trg`. Mig 0795.
+- **Carril de envío:** los nuevos entran al próximo newsletter por el carril normal (goteo con
+  rampa SES / supresión global), igual que el resto de LexPH — no hay envío inmediato ni flood.
+
+**Cierre §6:** doble auditoría (3 agentes REVISAR: ingesta/correctness + fan-out de 14 lectores +
+consentimiento/bordes · EJERCITAR e2e BEGIN/ROLLBACK). Fan-out: los +27 entran al próximo envío
+drenados por la rampa (+~1%, sin flood). Opt-out verificado no-reactivable. Destapó E-GG-350
+(bug pre-existente de supresión SES, fijado en el mismo chunk, DGG-287). Prueba en vivo: panel
+`/gerencia/contenidos/suscriptores` OK (Chrome de Pablo, gerente), 0 errores de consola.
+
+## DGG-287 · Normalización canónica del email en el ingesto de feedback de SES (bare-email)
+
+**Contexto (destapado por la §6 de DGG-286, 2026-12-21 · E-GG-350):** `ses_feedback_ingest` guardaba
+el header `From` crudo (`Nombre <addr>` / MIME-encoded) en `email_suppression`, dejando 66 filas
+que los gates bare-email no matchean (supresión bypasseada) y 63 hard-bounces activos en LexPH. 57
+de ellos recibieron la Edición N°5 el mismo día antes del fix.
+
+**Decisión:** el ingestor de feedback de proveedor **normaliza al email canónico** (extrae `<addr>`,
+lower, sin display name) ANTES de escribir supresión y de propagar la baja a lexph/prospectos. Fix
+**100% DB-side** (sin redeploy de edge — R7-safe, carril de envío crítico): `CREATE OR REPLACE` de
+la función + backfill de las 66 (crear bare preservando motivo hard/queja, baja de las 63 en lexph,
+baja espejo en prospectos, borrar las malformadas que ya tienen bare). Mig 0796.
+
+**Por qué DB-side y no redeploy del edge:** la edge `ses-feedback` sólo pasa `p_emails` al RPC; la
+normalización vive mejor en el RPC (fuente única, aplica también a cualquier otro invocador) y evita
+tocar un edge money/sending-critical con drift R7. **No es retroactivo para el daño ya hecho** (los
+57 que recibieron e5 hoy) pero corta todo envío futuro a esas casillas.
+
+**Cierre §6:** smoke e2e BEGIN/ROLLBACK contra datos reales (66→0 malformadas, 63 lexph a baja,
+función sintética suprime el bare no el crudo) + verificación post-apply (0 malformadas, R16 firma
+única, 0 overloads ambiguos).
