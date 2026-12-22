@@ -8361,3 +8361,50 @@ obligación", commit 78c054c).
   inscripción del campus. Todos escritos en `PROJECT_STATUS.md` para la decisión de Pablo.
 - **Fecha / módulo:** 2026-12-22 · DGG-288 · `_servicios_sync_tabulador_base` / `tabulador_precios` ·
   migs 0797 + 0798 + 0799.
+
+## E-GG-352 · "La documentación se adjuntó pero NO se muestra en el Portal del Cliente" (DDJJ externa) → fan-out de lectores: la línea de docs nacía invisible
+
+- **Síntoma (OBS JL, 21/12/2026):** en una presentación de DDJJ externa (TRM-2026-00343, cliente
+  MIRIAM E. ALONSO), gerencia adjuntó los documentos (REMITO DD.JJ. 2025 + acuse RPAC) y los veía en
+  la pestaña DOCUMENTACIÓN del trámite, pero el cliente NO los veía en su Portal.
+- **Causa raíz (§6-a, fan-out de lectores):** el wizard "Presentación de DDJJ externa"
+  (`WizardDdjjExterna.tsx`) registraba los adjuntos en una línea `tracking_lineas` con
+  `categoria='documentacion_recibida'` y **`visible_cliente=false`** (hardcodeado). Pero el portal
+  lista con `cliente_tracking_lineas` (`WHERE visible_cliente=true`, mig 0107) y la policy de storage
+  `gestor_up_cliente_select` → `private.cliente_puede_ver_adjunto_gestor` también exige
+  `visible_cliente=true`. Un **único flag** gobierna AMBAS superficies (portal + descarga de
+  `gestor-uploads`): con visible=false el cliente no veía la línea NI podía descargar. Gerencia sí la
+  veía porque su lectura (`trackings.ts` `select('*')`) no filtra el flag. Mismo patrón ya resuelto en
+  el flujo "gestor_avance", pero el wizard autónomo DDJJ nació marcando los docs internos.
+- **Fix de fondo (mig 0800):** RPC nueva `tramite_ddjj_externa_adjuntar_doc(p_tramite_id,p_descripcion,
+  p_archivos_urls,p_visible_cliente default true)` SECDEF staff-only: inserta la línea `visible=false`
+  (el trigger AFTER INSERT `tracking_linea_on_insert` hace early-return → silencioso) y luego
+  `UPDATE visible_cliente=true` (NO hay trigger de UPDATE → silencioso). Los docs quedan visibles SIN
+  disparar el aviso genérico `tracking-avance-cliente`: el canal de notificación sigue siendo el botón
+  premium "Comunicar al cliente" (F5), sin doble mail. El wizard la llama (api `adjuntarDocDdjjExterna`)
+  con un checkbox "el cliente lo ve" (default ON). + **Backfill** scopeado (`descripcion LIKE
+  'Documentación adjuntada al crear la presentación%'` + trámite dj/rpac_ddjj) → reconecta
+  TRM-2026-00343 sin tocar los `documentacion_recibida` de cursos.
+- **GAP §6 propio cazado por la doble auditoría (agente B) y corregido en el chunk (mig 0801):** el
+  guard `IF NOT (v_cat='dj' OR v_serv='rpac_ddjj')` usaba lógica trivaluada: con `v_serv` NULL (trámite
+  sin servicio) daba `(false OR NULL)=NULL` → `NOT NULL=NULL` → el IF no se tomaba y adjuntaba igual.
+  No alcanzable por el wizard (siempre crea 'dj') ni por el cliente (staff-only), pero la validación
+  defensiva fallaba su propósito. Fix: `COALESCE(v_serv,'')='rpac_ddjj'`, replicado en la RPC hermana
+  `tramite_ddjj_comunicar_presentacion` (0755), que compartía el patrón. Smoke e2e: caso curso+servicio
+  NULL → ahora RAISED 22023. Lección R-aplicada: **guards de categoría/servicio con OR siempre
+  `COALESCE` el lado nullable** (lógica trivaluada hace que `NOT (… OR NULL)` no rechace).
+- **Verificación §6:** triple auditoría (3 agentes REVISAR: fan-out/matriz · seguridad/RPC ·
+  coherencia aviso↔display) + e2e en BD (smoke silencioso = 0 mails genéricos; backfill = 1 fila
+  correcta; R16 0 overloads; guard NULL-safe) + **e2e en la silla real del cliente** (JWT de Miriam →
+  `cliente_tracking_lineas` devuelve la línea + 2 archivos; `cliente_puede_ver_adjunto_gestor`=true×2)
+  + **prueba en vivo** (role-swap a la admin de Miriam, sin tipear clave: portal renderiza la línea +
+  2 botones de descarga, firma storage 200, consola sin errores; perfil restaurado exacto + 0 rastro
+  en audit_log). Build limpio + types regenerados sin drift.
+- **DUDAS cosméticas/producto flaggeadas a Pablo (net-positivas vs. estado previo — NO defectos):**
+  (i) si gerencia no aprieta "Comunicar", los docs quedan visibles pero el cliente no recibe ningún
+  aviso; (ii) el mail F5 no menciona el acuse/REMITO ni linkea al trámite (va a `/portal` home);
+  (iii) el botón "Reenviar al cliente" se enciende en la línea DDJJ y manda el mail genérico en vez
+  del premium; (iv) el label "Documentación recibida" visto por el cliente. Escritas en
+  `PROJECT_STATUS.md` para la decisión de Pablo.
+- **Fecha / módulo:** 2026-12-22 · DGG-289 · `tramite_ddjj_externa_adjuntar_doc` /
+  `WizardDdjjExterna.tsx` · migs 0800 + 0801.

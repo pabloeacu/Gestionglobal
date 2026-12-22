@@ -87,3 +87,25 @@ export async function iniciarDdjjExterna(
   if (error) return fail('DDJJ_EXT_RPC', error.message, error);
   return ok(data as unknown as DdjjExternaResult);
 }
+
+/** DGG-289 · Registra en el trámite DDJJ los documentos de la presentación como
+ *  una línea `documentacion_recibida`, **visible al cliente** por defecto (aparece
+ *  en el Portal y queda descargable), SIN disparar el aviso genérico de avance —
+ *  el canal de notificación es el botón premium "Comunicar al cliente" (F5). La
+ *  visibilidad se logra silenciosamente (insert interno + UPDATE; no hay trigger
+ *  de UPDATE). Devuelve el id de la línea creada. */
+export async function adjuntarDocDdjjExterna(
+  tramiteId: string,
+  descripcion: string,
+  archivosUrls: string[],
+  visibleCliente = true,
+): Promise<ApiResponse<string>> {
+  const { data, error } = await supabase.rpc('tramite_ddjj_externa_adjuntar_doc', {
+    p_tramite_id: tramiteId,
+    p_descripcion: descripcion,
+    p_archivos_urls: archivosUrls,
+    p_visible_cliente: visibleCliente,
+  } as never);
+  if (error) return fail('DDJJ_EXT_ADJUNTAR_RPC', error.message, error);
+  return ok(data as unknown as string);
+}

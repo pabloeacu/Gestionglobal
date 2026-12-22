@@ -13739,6 +13739,15 @@ export type Database = {
         Args: { p_forzar?: boolean; p_tramite_id: string }
         Returns: Json
       }
+      tramite_ddjj_externa_adjuntar_doc: {
+        Args: {
+          p_archivos_urls: string[]
+          p_descripcion: string
+          p_tramite_id: string
+          p_visible_cliente?: boolean
+        }
+        Returns: string
+      }
       tramite_ddjj_externa_iniciar: {
         Args: {
           p_cliente_id?: string

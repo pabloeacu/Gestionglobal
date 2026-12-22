@@ -10144,3 +10144,30 @@ masivo; (b) despublicar (precio_publico→NULL con precio_cliente≠) mueve el p
 edición mismo día, sin-regla, preferenciales intactos, regla futura sin crash, bordes temporales) +
 verificación post-apply (resolver real `hoy_ar()`=510000, 0 drift, R16/R17 OK) + prueba en vivo. Build
 limpio + types regenerados.
+
+## DGG-289 · DDJJ externa: los documentos de la presentación se ven (y descargan) en el Portal del Cliente (2026-12-22, migs 0800-0801)
+
+**Problema (OBS JL):** el wizard "Presentación de DDJJ externa" adjuntaba los documentos (REMITO/acuse)
+en una línea `documentacion_recibida` con `visible_cliente=false` → el cliente no los veía en su Portal
+(ni podía descargarlos). Un único flag `visible_cliente` gobierna el listado del portal
+(`cliente_tracking_lineas`) Y la descarga en storage (`gestor_up_cliente_select`), así que la línea
+interna quedaba oculta en ambas superficies. Ver E-GG-352.
+
+**Decisión:** los documentos de una presentación DDJJ son el **deliverable del cliente** → visibles por
+defecto. Se hacen visibles de forma **silenciosa** (sin disparar el aviso genérico de avance): el canal
+de notificación sigue siendo el botón premium "Comunicar al cliente" (F5), para no duplicar el mail.
+Técnica: insert `visible=false` (el AFTER INSERT trigger hace early-return) + `UPDATE visible=true` (no
+hay trigger de UPDATE). RPC `tramite_ddjj_externa_adjuntar_doc` (SECDEF staff-only, 0800); el wizard
+expone un checkbox "el cliente lo ve" (default ON) para dejar un adjunto interno si hiciera falta.
+Backfill scopeado de lo ya cargado (sin tocar `documentacion_recibida` de cursos).
+
+**Hallazgo §6 corregido en el chunk (0801):** el guard "no es DDJJ" (`v_cat='dj' OR v_serv='rpac_ddjj'`)
+era NULL-unsafe (trivaluado) → con servicio NULL no rechazaba; `COALESCE(v_serv,'')`, replicado en la
+hermana `tramite_ddjj_comunicar_presentacion` (0755).
+
+**Cierre §6:** triple auditoría (3 agentes) + e2e en BD + e2e en la silla real del cliente (JWT de
+Miriam Alonso) + prueba en vivo (role-swap, portal con los 2 PDFs descargables, storage 200, perfil
+restaurado exacto). Build limpio + types regenerados. **Flaggeadas a Pablo (producto/copy, NO
+defectos):** (i) sin "Comunicar" el cliente no recibe aviso; (ii) el mail F5 no menciona el acuse ni
+deep-linkea al trámite; (iii) botón "Reenviar al cliente" manda el mail genérico en la línea DDJJ;
+(iv) label "Documentación recibida" visto por el cliente.

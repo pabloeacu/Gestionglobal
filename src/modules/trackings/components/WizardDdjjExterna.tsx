@@ -25,8 +25,8 @@ import {
   type AdministracionQuickRow,
 } from '@/services/api/administraciones';
 import { fetchAccesoEstado, altaClientePortal, type AccesoEstado } from '@/services/api/usuarios';
-import { iniciarDdjjExterna, type DdjjExternaResult } from '@/services/api/ddjjExterna';
-import { subirAdjuntoTracking, agregarLinea } from '@/services/api/trackings';
+import { iniciarDdjjExterna, adjuntarDocDdjjExterna, type DdjjExternaResult } from '@/services/api/ddjjExterna';
+import { subirAdjuntoTracking } from '@/services/api/trackings';
 import { WizardCierreDdjj } from './WizardCierreDdjj';
 
 type Paso = 'cliente' | 'presentacion' | 'procesando' | 'done';
@@ -103,6 +103,9 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
   const [facturado, setFacturado] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
   const [adjuntos, setAdjuntos] = useState<string[]>([]);
+  // DGG-289: por defecto los documentos de la presentación se muestran en el Portal
+  // del Cliente (son su deliverable). Gerencia puede desmarcarlo para dejarlos internos.
+  const [docsVisibles, setDocsVisibles] = useState(true);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const procesandoRef = useRef(false); // guard anti doble-submit (no crear 2 trámites)
 
@@ -271,8 +274,13 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
   // trámite. Antes se subían a `tramite_adjuntos` (bucket tramite-adjuntos), una tabla que
   // NINGUNA superficie viva lee (la pestaña lee tracking_lineas.archivos_urls) → quedaban
   // invisibles (regresión tipo R15/E-GG-35). Ahora se suben a `gestor-uploads` y se
-  // registran en UNA línea 'documentacion_recibida' (interna, no visible al cliente, no
-  // dispara avisos) → aparecen en Documentación, en el timeline y en el PDF del trámite.
+  // registran en UNA línea 'documentacion_recibida'.
+  // OBS JL #6 (DGG-289 · E-GG-352): esa línea nacía `visible_cliente=false`, así que el
+  // cliente NO veía (ni podía descargar) su REMITO/acuse en el Portal — un solo flag
+  // gobierna el portal (cliente_tracking_lineas) y la descarga en storage
+  // (gestor_up_cliente_select). Ahora la RPC `tramite_ddjj_externa_adjuntar_doc` la deja
+  // visible por defecto (control `docsVisibles`) SIN disparar el aviso genérico: el canal
+  // de notificación sigue siendo el botón premium "Comunicar al cliente".
   async function subirDocs(files: FileList | null) {
     if (!files || files.length === 0 || !result) return;
     setSubiendo(true);
@@ -284,12 +292,12 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
       else toast.error(`No se pudo subir ${file.name}`, { description: humanizeError(up.error) });
     }
     if (urls.length > 0) {
-      const linea = await agregarLinea(result.tramite_id, {
-        categoria: 'documentacion_recibida',
-        descripcion: `Documentación adjuntada al crear la presentación (${nombres.join(', ')})`,
-        archivos_urls: urls,
-        visible_cliente: false,
-      });
+      const linea = await adjuntarDocDdjjExterna(
+        result.tramite_id,
+        `Documentación adjuntada al crear la presentación (${nombres.join(', ')})`,
+        urls,
+        docsVisibles,
+      );
       if (linea.ok) setAdjuntos((p) => [...p, ...nombres]);
       else toast.error('No se pudieron registrar los adjuntos en el trámite', { description: humanizeError(linea.error) });
     }
@@ -582,6 +590,18 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
                   ))}
                 </ul>
               )}
+              {/* DGG-289: control de visibilidad. Por defecto ON — los documentos de la
+                  presentación (REMITO, acuse) son el deliverable del cliente y se muestran
+                  en su Portal. Desmarcar para dejarlos internos (sólo gerencia). */}
+              <label className="mt-3 flex items-start gap-2 text-xs text-brand-ink/80">
+                <input
+                  type="checkbox"
+                  checked={docsVisibles}
+                  onChange={(e) => setDocsVisibles(e.target.checked)}
+                  className="mt-0.5 accent-brand-cyan"
+                />
+                <span>El cliente podrá ver y descargar estos documentos desde su Portal.</span>
+              </label>
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">
