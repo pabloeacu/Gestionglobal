@@ -10681,6 +10681,10 @@ export type Database = {
           tipo: string
         }[]
       }
+      cliente_ddjj_presentada: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       cliente_deuda_neta: {
         Args: { p_administracion_id: string }
         Returns: {
@@ -13739,6 +13743,7 @@ export type Database = {
         Args: { p_forzar?: boolean; p_tramite_id: string }
         Returns: Json
       }
+      tramite_ddjj_estado: { Args: { p_tramite_id: string }; Returns: Json }
       tramite_ddjj_externa_adjuntar_doc: {
         Args: {
           p_archivos_urls: string[]

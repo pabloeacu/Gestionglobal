@@ -62,6 +62,7 @@ import {
   Modal,
   Select,
   Tabs,
+  Tooltip,
   useConfirm,
   type TabItem,
 } from '@/components/common';
@@ -120,7 +121,7 @@ import { useCancelarTramite } from '@/modules/tramites/lib/useAvanzarTramite';
 import { ReabrirTramiteDialog } from '../components/ReabrirTramiteDialog';
 import { GenerarComprobanteTramiteModal } from '../components/GenerarComprobanteTramiteModal';
 import { WizardCierreDdjj } from '../components/WizardCierreDdjj';
-import { comunicarPresentacionDdjj } from '@/services/api/ddjjExterna';
+import { comunicarPresentacionDdjj, fetchDdjjEstado, type DdjjEstado } from '@/services/api/ddjjExterna';
 import { getConfigGlobal } from '@/services/api/configGlobal';
 import { ClientePanoramaCard } from '../components/ClientePanoramaCard';
 import { abrirArchivoProtegido } from '@/lib/storageUrls';
@@ -213,6 +214,10 @@ export function TrackingDetailPage() {
   const [avisosDdjjOn, setAvisosDdjjOn] = useState(false);
   const [comunicandoDdjj, setComunicandoDdjj] = useState(false);
   const comunicandoRef = useRef(false); // guard anti doble envío (cubre la ventana del confirm)
+  // DGG-290 · estado de la secuencia DDJJ (acuse → facturado → comunicado) para el
+  // banner-guía que orienta a gerencia en el orden del procedimiento + refresh manual.
+  const [ddjjEstado, setDdjjEstado] = useState<DdjjEstado | null>(null);
+  const [ddjjRefresh, setDdjjRefresh] = useState(0);
   const [otorgPrefill, setOtorgPrefill] = useState<{ matriculacion: string; vencimiento: string } | null>(null);
   // DGG-163 · C: el aviso abre el editor pre-cargado (JL edita). El "cerrar +
   // programar" se encadena tras cerrar el editor (flag), no antes.
@@ -358,6 +363,10 @@ export function TrackingDetailPage() {
   // F5 · botón "Comunicar al cliente" (mail presentación realizada). Leemos el
   // flag maestro sólo cuando el trámite es DDJJ, para gatear el botón.
   const esDdjjTramite = data?.servicio?.codigo === 'rpac_ddjj' || data?.categoria === 'dj';
+  // DGG-290 (F2) · no se puede comunicar sin un acuse visible al cliente (el mail
+  // promete que el acuse está en su portal). Deshabilita el botón + guía al gerente,
+  // evitando el error del backend. Sólo cuando ya se cargó el estado (evita falso bloqueo).
+  const ddjjFaltaAcuse = ddjjEstado != null && (ddjjEstado.docs_visibles ?? 0) === 0;
   useEffect(() => {
     if (!isStaff || !esDdjjTramite) return;
     let cancel = false;
@@ -367,14 +376,39 @@ export function TrackingDetailPage() {
     return () => { cancel = true; };
   }, [isStaff, esDdjjTramite]);
 
+  // DGG-290 · estado de la secuencia DDJJ para el banner-guía. Se re-pide cuando
+  // cambia el comprobante (facturar), el estado del trámite, o tras comunicar
+  // (ddjjRefresh) para reflejar "Comunicado el DD/MM" sin recargar la página.
+  useEffect(() => {
+    if (!isStaff || !esDdjjTramite || !data?.id) { setDdjjEstado(null); return; }
+    let cancel = false;
+    void fetchDdjjEstado(data.id).then((r) => {
+      if (!cancel) setDdjjEstado(r.ok && r.data.es_ddjj ? r.data : null);
+    });
+    return () => { cancel = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStaff, esDdjjTramite, data?.id, data?.comprobante_id, data?.estado, ddjjRefresh]);
+
   async function handleComunicarDdjj(forzar = false) {
     if (!data || comunicandoRef.current) return; // guard antes del confirm (cubre doble-click)
     const ok = await confirm({
-      title: 'Comunicar la presentación al cliente',
-      message: forzar
-        ? 'Ya se le comunicó la presentación a este cliente. ¿Reenviar el aviso de todas formas?'
-        : 'Le vamos a enviar al cliente el aviso de que su declaración jurada fue presentada, con el detalle de los comprobantes generados. ¿Confirmás?',
-      confirmLabel: forzar ? 'Reenviar' : 'Enviar aviso',
+      title: forzar ? 'Reenviar la comunicación al cliente' : 'Comunicar la presentación al cliente',
+      message: forzar ? (
+        <div className="space-y-2 text-sm">
+          <p>Ya le comunicaste la presentación a este cliente. Si reenviás, le llega de nuevo el aviso por los tres canales.</p>
+        </div>
+      ) : (
+        <div className="space-y-2 text-sm">
+          <p>Le vamos a avisar al cliente que su declaración jurada fue presentada ante el RPAC. El aviso le llega por:</p>
+          <ul className="ml-4 list-disc space-y-0.5 text-slate-600">
+            <li><strong>Email</strong> con el detalle de los comprobantes y un enlace directo a su presentación.</li>
+            <li><strong>Campanita</strong> del portal (le queda el aviso de novedad).</li>
+            <li><strong>Notificación push</strong>, si tiene las notificaciones activadas.</li>
+          </ul>
+          <p>El acuse que adjuntaste queda descargable para el cliente desde su portal.</p>
+        </div>
+      ),
+      confirmLabel: forzar ? 'Reenviar aviso' : 'Enviar aviso',
       cancelLabel: 'Cancelar',
     });
     if (!ok) return;
@@ -385,8 +419,9 @@ export function TrackingDetailPage() {
     setComunicandoDdjj(false);
     if (res.ok && res.data.enviado) {
       toast.success(`Aviso enviado a ${res.data.email}`, {
-        description: `${res.data.cantidad} comprobante(s) · ${res.data.importe_total_fmt}`,
+        description: `${res.data.cantidad} comprobante(s) · ${res.data.importe_total_fmt} · email + campanita + push`,
       });
+      setDdjjRefresh((n) => n + 1);
       void load();
       return;
     }
@@ -536,6 +571,7 @@ export function TrackingDetailPage() {
     categoria: string;
     origen: 'linea' | 'pedido_doc' | 'cliente' | 'derivacion';
     estado?: string;        // solo para pedido_doc: aprobado / subido / etc
+    visibleCliente?: boolean; // DGG-290: sólo para origen 'linea' — ¿el cliente lo ve?
   }
   const adjuntosTodos = useMemo<AdjuntoUnif[]>(() => {
     if (!data) return [];
@@ -551,6 +587,7 @@ export function TrackingDetailPage() {
           fecha: l.created_at,
           categoria: l.categoria,
           origen: 'linea',
+          visibleCliente: l.visible_cliente === true,
         });
       }
     }
@@ -1189,13 +1226,20 @@ export function TrackingDetailPage() {
             {/* JL 2 · obs 1 · atajo para emitir el comprobante sin volver a
                 Solicitudes. Visible sólo si el trámite lo tiene pendiente. */}
             {isStaff && data.comprobante_pendiente && (
-              <Button
-                variant="tonal"
-                onClick={() => void handleGenerarComprobanteClick()}
-                title="Emitir el comprobante de este trámite sin volver a Solicitudes"
+              <Tooltip
+                label={esDdjjTramite
+                  ? 'Abre el asistente de facturación de la DDJJ: un comprobante a la administración o uno por consorcio, con la grilla editable.'
+                  : 'Emitir el comprobante de este trámite sin volver a Solicitudes.'}
               >
-                <Receipt className="h-4 w-4" /> Generar comprobante
-              </Button>
+                <span className="inline-flex">
+                  <Button
+                    variant="tonal"
+                    onClick={() => void handleGenerarComprobanteClick()}
+                  >
+                    <Receipt className="h-4 w-4" /> {esDdjjTramite ? 'Facturar presentación' : 'Generar comprobante'}
+                  </Button>
+                </span>
+              </Tooltip>
             )}
             {/* 2.C · Exportar tracking como PDF resumen premium (DGG-31). */}
             <Button
@@ -1228,16 +1272,19 @@ export function TrackingDetailPage() {
                 (DGG-155, pedido Pablo: todos los trámites de gestoría requieren el
                 control en la Mesa) —, con el legajo de la ficha prefillado (editable). */}
             {isStaff &&
-              ['rpac_inscripcion', 'rpac_inscripcion_juridica', 'rpac_renovacion', 'rpac_certificado', 'rpac_ddjj'].includes(
+              (['rpac_inscripcion', 'rpac_inscripcion_juridica', 'rpac_renovacion', 'rpac_certificado', 'rpac_ddjj'].includes(
                 data.servicio?.codigo ?? '',
-              ) && (
-                <Button
-                  variant="ghost"
-                  onClick={() => setTramixOpen(true)}
-                  title="Consultar el expediente en la Mesa de Entradas Virtual PBA (TRAMIX) con el legajo de la ficha"
-                >
-                  <Landmark className="h-4 w-4" /> Mesa de Entradas PBA
-                </Button>
+              ) || esDdjjTramite) && (
+                <Tooltip label="Consultá el expediente en la Mesa de Entradas Virtual de PBA (TRAMIX) con el legajo de la ficha del cliente.">
+                  <span className="inline-flex">
+                    <Button
+                      variant="ghost"
+                      onClick={() => setTramixOpen(true)}
+                    >
+                      <Landmark className="h-4 w-4" /> Mesa de Entradas PBA
+                    </Button>
+                  </span>
+                </Tooltip>
               )}
             {/* DGG-133 · insistencia al CLIENTE: recordatorio visible (email +
                 push + tracking) + ojito para ver el último mail que le llegó. */}
@@ -1294,18 +1341,27 @@ export function TrackingDetailPage() {
                 resumen escalar de comprobantes). Sólo DDJJ ya facturada; gateado por el
                 flag ddjj_avisos_habilitados (deshabilitado + tooltip cuando está OFF). */}
             {isStaff && data.administracion_id && data.comprobante_id && data.estado !== 'cancelado'
-              && (data.servicio?.codigo === 'rpac_ddjj' || data.categoria === 'dj') && (
-              <Button
-                variant="tonal"
-                onClick={() => void handleComunicarDdjj()}
-                disabled={!avisosDdjjOn || comunicandoDdjj}
-                title={avisosDdjjOn
-                  ? 'Enviarle al cliente el aviso de presentación realizada con el detalle de los comprobantes'
-                  : 'Los avisos de DDJJ al cliente están desactivados (se activan en Configuración)'}
+              && esDdjjTramite && (
+              <Tooltip
+                label={!avisosDdjjOn
+                  ? 'Los avisos de DDJJ al cliente están desactivados. Se activan en Configuración → DDJJ.'
+                  : ddjjFaltaAcuse
+                    ? 'Primero adjuntá el acuse de presentación (visible al cliente): el aviso le dice que puede descargarlo desde su portal.'
+                    : ddjjEstado?.comunicado_at
+                      ? `Ya comunicado el ${formatDateShort(ddjjEstado.comunicado_at)}. Podés reenviarlo (email + campanita + push).`
+                      : 'Avisale al cliente que su DDJJ fue presentada: email con el detalle + enlace a su presentación, campanita y push.'}
               >
-                {comunicandoDdjj ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{' '}
-                Comunicar al cliente
-              </Button>
+                <span className="inline-flex">
+                  <Button
+                    variant={ddjjEstado?.comunicado_at ? 'ghost' : 'tonal'}
+                    onClick={() => void handleComunicarDdjj(!!ddjjEstado?.comunicado_at)}
+                    disabled={!avisosDdjjOn || comunicandoDdjj || ddjjFaltaAcuse}
+                  >
+                    {comunicandoDdjj ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{' '}
+                    {ddjjEstado?.comunicado_at ? 'Reenviar comunicación' : 'Comunicar al cliente'}
+                  </Button>
+                </span>
+              </Tooltip>
             )}
             {isStaff && data.estado !== 'cerrado' && (
               <Button
@@ -1389,6 +1445,12 @@ export function TrackingDetailPage() {
             Avisá a la gestoría ({derivacion.destinatario_email}) que ya puede retomar el trámite
             con la información nueva.
           </PremiumBanner>
+        )}
+
+        {/* DGG-290 · banner-guía del procedimiento DDJJ (orienta a gerencia en el
+            orden: adjuntar acuse → facturar → comunicar). Sólo trámites DDJJ. */}
+        {isStaff && esDdjjTramite && ddjjEstado && (
+          <DdjjGuiaStepper estado={ddjjEstado} avisosOn={avisosDdjjOn} className="mt-4" />
         )}
 
         {/* KPI strip */}
@@ -1696,6 +1758,23 @@ export function TrackingDetailPage() {
                         title="Reenviado a la gestoría al derivar"
                       >
                         A gestoría
+                      </span>
+                    )}
+                    {/* DGG-290: ¿el cliente ve este adjunto? (sólo los de línea) */}
+                    {a.origen === 'linea' && (
+                      <span
+                        className={cn(
+                          'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider',
+                          a.visibleCliente
+                            ? 'bg-cyan-50 text-cyan-700'
+                            : 'bg-slate-100 text-slate-500',
+                        )}
+                        title={a.visibleCliente
+                          ? 'El cliente ve y descarga este archivo desde su Portal'
+                          : 'Archivo interno: el cliente no lo ve'}
+                      >
+                        {a.visibleCliente ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                        {a.visibleCliente ? 'Visible' : 'Interno'}
                       </span>
                     )}
                   </button>
@@ -2295,6 +2374,117 @@ function KpiTile({
         </p>
       </div>
     </div>
+  );
+}
+
+// DGG-290 · Banner-guía del procedimiento DDJJ. Muestra en qué paso va la
+// secuencia (adjuntar acuse → facturar → comunicar) y cuál es el próximo paso,
+// para que gerencia no tenga que recordar el orden ni "presumir una lógica que
+// no es" (pedido de Pablo: minimizar la confusión de JL con señales claras).
+function DdjjGuiaStepper({
+  estado,
+  avisosOn,
+  className,
+}: {
+  estado: DdjjEstado;
+  avisosOn: boolean;
+  className?: string;
+}) {
+  const docsOk = (estado.docs_visibles ?? 0) >= 1;
+  const factOk = (estado.comprobantes ?? 0) >= 1;
+  const comOk = !!estado.comunicado_at;
+  const pasos = [
+    {
+      n: 1,
+      label: 'Acuse adjunto',
+      icon: <FileText className="h-4 w-4" />,
+      done: docsOk,
+      sub: docsOk
+        ? `${estado.docs_visibles} doc. visible${(estado.docs_visibles ?? 0) === 1 ? '' : 's'} al cliente`
+        : 'Adjuntá el acuse (visible al cliente)',
+    },
+    {
+      n: 2,
+      label: 'Facturada',
+      icon: <Receipt className="h-4 w-4" />,
+      done: factOk,
+      sub: factOk
+        ? `${estado.comprobantes} comprob. · ${estado.importe_total_fmt ?? ''}`.trim()
+        : 'Emití el o los comprobantes',
+    },
+    {
+      n: 3,
+      label: 'Comunicada',
+      icon: <Send className="h-4 w-4" />,
+      done: comOk,
+      sub: comOk
+        ? `el ${formatDateShort(estado.comunicado_at!)}`
+        : avisosOn
+          ? 'Avisale al cliente'
+          : 'Avisos DDJJ desactivados',
+    },
+  ];
+  const idxActual = pasos.findIndex((p) => !p.done); // -1 = todo hecho
+  const proximo =
+    comOk && !docsOk
+      ? 'Ojo: esta DDJJ ya fue comunicada al cliente pero NO tiene un acuse visible para él. Adjuntá el acuse (visible al cliente) para que pueda descargarlo, como le dijimos en el aviso.'
+      : !docsOk
+      ? 'Próximo paso: adjuntá el acuse de presentación como una línea visible al cliente (botón «Agregar línea»). El cliente lo verá y podrá descargarlo desde su portal.'
+      : !factOk
+        ? 'Próximo paso: facturá la presentación con el botón «Facturar presentación» (un comprobante a la administración o uno por consorcio).'
+        : !comOk
+          ? avisosOn
+            ? 'Próximo paso: avisale al cliente que su DDJJ fue presentada con el botón «Comunicar al cliente» (email + campanita + push).'
+            : 'Próximo paso: los avisos de DDJJ al cliente están desactivados. Activalos en Configuración → DDJJ para poder comunicar la presentación.'
+          : 'Todo listo: la DDJJ está presentada, facturada y comunicada al cliente.';
+
+  return (
+    <section
+      className={cn(
+        'relative overflow-hidden gg-chamfer border border-brand-cyan/20 bg-brand-cyan-pale/20 p-4 sm:p-5',
+        className,
+      )}
+      aria-label="Procedimiento de la declaración jurada"
+    >
+      <p className="mb-3 flex items-center gap-1.5 font-display text-[11px] uppercase tracking-wider text-brand-cyan">
+        <Landmark className="h-3.5 w-3.5" /> Procedimiento DDJJ
+      </p>
+      <ol className="flex flex-col gap-3 sm:flex-row sm:items-stretch sm:gap-0">
+        {pasos.map((p, i) => {
+          const esActual = i === idxActual;
+          return (
+            <li key={p.n} className="flex flex-1 items-start gap-3 sm:flex-col sm:items-center sm:text-center">
+              <span
+                className={cn(
+                  'grid h-9 w-9 shrink-0 place-items-center rounded-full ring-1',
+                  p.done
+                    ? 'bg-emerald-100 text-emerald-700 ring-emerald-300'
+                    : esActual
+                      ? 'bg-brand-cyan text-white ring-brand-cyan'
+                      : 'bg-white text-slate-400 ring-slate-300',
+                )}
+              >
+                {p.done ? <CheckCircle2 className="h-4 w-4" /> : p.icon}
+              </span>
+              <div className="min-w-0 sm:mt-0.5">
+                <p
+                  className={cn(
+                    'font-display text-xs uppercase tracking-wide',
+                    p.done ? 'text-emerald-700' : esActual ? 'text-brand-ink' : 'text-slate-400',
+                  )}
+                >
+                  {p.n}. {p.label}
+                </p>
+                <p className="text-[11px] text-brand-muted">{p.sub}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-3 border-t border-brand-cyan/15 pt-2.5 text-xs text-brand-ink/80">
+        {proximo}
+      </p>
+    </section>
   );
 }
 

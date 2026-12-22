@@ -8408,3 +8408,65 @@ obligación", commit 78c054c).
   `PROJECT_STATUS.md` para la decisión de Pablo.
 - **Fecha / módulo:** 2026-12-22 · DGG-289 · `tramite_ddjj_externa_adjuntar_doc` /
   `WizardDdjjExterna.tsx` · migs 0800 + 0801.
+
+## E-GG-353 · DDJJ "insuperable": paridad de herramientas + señales premium al cliente + guías anti-error para JL — y 2 incoherencias críticas aviso↔display cazadas por la §6
+
+- **Contexto / pedido:** cerradas las 4 DUDAS de E-GG-352, Pablo pidió dejar el trámite DDJJ
+  "inmejorable/insuperable": (a) **paridad de herramientas** con los demás tipos de trámite
+  (adaptadas y premium), (b) **todas las señales premium** para el cliente, (c) **minimizar a la
+  mínima expresión las confusiones de JL** con tooltips + ventanas de advertencia + guías.
+- **Lo construido (DGG-290, aditivo):**
+  - **Paridad gerencia:** badge Visible/Interno por línea (`LineaTrackingCard` + `LineasTimeline`),
+    TRAMIX/Mesa de Entradas PBA habilitado también para DDJJ, botón "Facturar presentación"
+    (relabel del genérico), botón "Comunicar al cliente" con estados (pendiente/reenviar), badge
+    Visible/Interno en la pestaña Documentación, **stepper-guía DDJJ** (acuse→facturar→comunicar
+    con "próximo paso"), helper RPC `tramite_ddjj_estado` (migs 0802-0804).
+  - **Señales premium al cliente:** mail con **deep-link** al trámite, **campanita + push** (un solo
+    push, sin doble), **banner "Presentada"** en portal + badge de acuse premium "Descargar acuse
+    de presentación" (E-GG-352 ya dejó los docs visibles).
+  - **Anti-error JL:** 3 tooltips sobre los botones de acción, hint "Cómo sigue" en el wizard,
+    footer del stepper, **botón Comunicar deshabilitado + tooltip guía cuando falta el acuse**.
+- **HALLAZGO CRÍTICO A2 (regresión que el chunk mismo introducía — tooltips mudos + consola sucia):**
+  los 3 tooltips nuevos de `TrackingDetailPage` envolvían `<Button>` **directo**. `Tooltip`
+  (`components/common/Tooltip.tsx`) hace `cloneElement(child, {ref})`; `Button` es un componente
+  función **sin forwardRef** → el ref nunca llega: el tooltip **no se muestra** + warning de consola
+  "Function components cannot be given refs" (viola el gate "consola sin errores"). Los tooltips de
+  `LineaTrackingCard` SÍ funcionaban porque envuelven `<span>`/`<button>` nativos. **Fix:** envolver
+  cada `<Button>` en `<span className="inline-flex">` dentro del `<Tooltip>` (patrón ya probado en
+  `PresupuestoWizardPage.tsx:482`). Lección: **`Tooltip` sólo acepta hijos que forwardean ref
+  (elemento nativo o forwardRef); `Button` NO → envolver siempre en `<span inline-flex>`.**
+- **HALLAZGO CRÍTICO C-F2 (incoherencia aviso↔display, §6-e):** `tramite_ddjj_comunicar_presentacion`
+  enviaba el aviso "tu DDJJ fue presentada, el acuse está en tu portal" aunque el trámite **no
+  tuviera un acuse VISIBLE** para el cliente (caso real TRM-2026-00332: comprobantes=1, comunicado,
+  `docs_visibles=0`) → el cliente recibía un mail que prometía un acuse inexistente. **Fix (mig
+  0805):** guard que exige ≥1 línea de acuse visible (`categoria IN ('ddjj_presentacion',
+  'documentacion_recibida')`, `visible_cliente=true`, con archivos) **antes** de comunicar, simétrico
+  al guard `v_cantidad=0`. **Invariante nuevo: COMUNICADO ⟹ ACUSE DESCARGABLE.** Reforzado en el
+  front: botón "Comunicar" deshabilitado + tooltip cuando `docs_visibles===0` (guía a JL a adjuntar
+  primero, evitando el error del backend). Smoke e2e: con acuse → `enviado=true`; sin acuse → RAISED
+  22023 con mensaje guía.
+- **HALLAZGO CRÍTICO C-F1 (incoherencia aviso↔display, §6-a/e):** el portal marcaba "presentada" por
+  **cierre** del trámite, no por verdad de servidor. Un trámite comunicado pero aún **ABIERTO** (caso
+  real TRM-2026-00343, MIRIAM ALONSO) mostraba "Estamos gestionando tu DDJJ" **contradiciendo** el
+  mail "ya la presentamos", y **no** mostraba el banner "Presentada". **Fix (mig 0805):** RPC cliente
+  `cliente_ddjj_presentada()` (SECDEF, deriva tenant de `private.current_administracion_id()` como
+  `cliente_tramites_listar`, sin param) que detecta la presentación por **acuse visible** (lo que el
+  cliente realmente puede ver). Front (`PortalDdjjPage`): el estado "presentada" y el banner se
+  gatean por esa RPC; el trámite ya-presentado se **excluye** del "en curso" para no decir
+  "gestionando". Smoke e2e: Miriam (acuse visible, abierto) → `presentada=true` apuntando a
+  TRM-00343; usuario de TRM-00332 (sin acuse visible) → `presentada=false` (sin banner falso).
+- **HALLAZGO MENOR A4 (stepper no-monótono):** TRM-00332 (comunicado pero `docs_visibles=0`) mostraba
+  "Próximo paso: adjuntá el acuse" en una DDJJ ya comunicada. **Fix:** footer propio para el caso
+  comunicado-sin-acuse ("ya fue comunicada pero NO tiene un acuse visible — adjuntalo").
+- **Verificación §6 (ineludible):** doble auditoría (3 agentes REVISAR: persistencia+UI gerencia ·
+  naming+fan-out+seguridad · portal cliente+canales) → fan-out de `ddjj_presentacion` cubierto, R16
+  0 overloads, R12 is_staff en las 3 SECDEF, backfill scopeado. EJERCITAR e2e en BD (guard con/sin
+  acuse; RPC cliente ambos casos reales; sin doble-push; campanita creada vía RESET ROLE). Build
+  limpio + types regenerados.
+- **DUDAS/menores documentadas (no son regresiones de DGG-290; decisión de producto):** B12
+  (anon/PUBLIC tiene EXECUTE por default de Postgres, mitigado por is_staff — no es regresión),
+  B16/F3 (badge "X nuevos" excluye trámites terminales — transversal pre-existente), A6
+  (no hay quick-edit post-alta para flipear interno→visible; R14 se satisface por el control de alta),
+  F5 (sin campanita retroactiva para lo comunicado antes de 0802 — mitigado por el banner F1).
+- **Fecha / módulo:** 2026-12-22 · DGG-290 · `TrackingDetailPage.tsx` · `PortalDdjjPage.tsx` ·
+  `tramite_ddjj_comunicar_presentacion` / `cliente_ddjj_presentada` · migs 0802-0805.

@@ -299,6 +299,9 @@ function TimelineItem({
         ? TONO_EMERALD
         : TONO_CYAN);
   const categoriaLabel = linea.categoria_label || linea.categoria_slug;
+  // DGG-290 · acuse de presentación de DDJJ: tratamiento premium (el acuse es el
+  // deliverable que el cliente valora; se destaca la descarga y la fecha).
+  const esAcuse = linea.categoria_slug === 'ddjj_presentacion';
 
   return (
     <li className="relative flex gap-4 pb-5">
@@ -307,6 +310,7 @@ function TimelineItem({
       <div className="flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${tone.bg} ${tone.text}`}>
+            {esAcuse && <FileCheck2 size={11} className="mr-1" />}
             {categoriaLabel}
           </span>
           {isFirst && (
@@ -315,7 +319,7 @@ function TimelineItem({
             </span>
           )}
           <span className="text-[11px] text-brand-muted">
-            {formatFechaLarga(linea.created_at)}
+            {esAcuse ? `Presentada el ${formatFechaLarga(linea.created_at)}` : formatFechaLarga(linea.created_at)}
           </span>
         </div>
         <p className="mt-1 text-sm text-brand-ink whitespace-pre-wrap">{linea.descripcion}</p>
@@ -334,16 +338,25 @@ function TimelineItem({
                   <button
                     type="button"
                     onClick={() => void abrirArchivoProtegido(url)}
-                    title={`Descargar ${name}`}
-                    className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-brand-ink hover:bg-slate-200"
+                    title={esAcuse ? `Descargar acuse de presentación · ${name}` : `Descargar ${name}`}
+                    className={
+                      esAcuse
+                        ? 'inline-flex items-center gap-1.5 rounded-md bg-brand-cyan px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-cyan/90'
+                        : 'inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-brand-ink hover:bg-slate-200'
+                    }
                   >
-                    <FileText size={11} />
-                    {name}
+                    {esAcuse ? <FileCheck2 size={12} /> : <FileText size={11} />}
+                    {esAcuse ? 'Descargar acuse de presentación' : name}
                   </button>
                 </li>
               );
             })}
           </ul>
+        )}
+        {esAcuse && (
+          <p className="mt-1.5 text-[11px] text-brand-muted">
+            Registrado por tu equipo de Gestión Global.
+          </p>
         )}
       </div>
     </li>

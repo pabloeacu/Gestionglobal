@@ -88,6 +88,21 @@ export async function descartarBannerDdjj(administracionId: string): Promise<Api
   return ok(undefined);
 }
 
+/** DGG-290 (F1) · ¿la DDJJ del cliente está presentada? La "verdad de servidor" es
+ *  tener un acuse VISIBLE (no el cierre administrativo del trámite). Deriva el tenant
+ *  del `auth.uid()` server-side (no recibe admin_id). Alimenta el banner "presentada"
+ *  del portal y suprime el "estamos gestionando" cuando ya se presentó. */
+export interface DdjjPresentadaCliente {
+  presentada: boolean;
+  tramite_id?: string;
+  presentada_at?: string;
+}
+export async function fetchDdjjPresentadaCliente(): Promise<ApiResponse<DdjjPresentadaCliente>> {
+  const { data, error } = await supabase.rpc('cliente_ddjj_presentada');
+  if (error) return fail('CLIENTE_DDJJ_PRESENTADA', error.message, error);
+  return ok((data as unknown as DdjjPresentadaCliente) ?? { presentada: false });
+}
+
 /** Revela la contraseña descifrada on-demand (dueño o staff). Auditado server-side. */
 export async function revelarCredencialDdjj(administracionId: string): Promise<ApiResponse<string | null>> {
   const { data, error } = await supabase.rpc('credencial_reg_revelar', {

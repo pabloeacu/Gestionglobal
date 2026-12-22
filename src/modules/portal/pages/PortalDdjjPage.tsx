@@ -32,14 +32,15 @@ import { getPerfilRegulatorio, type PerfilRegulatorio } from '@/services/api/per
 import { jurNorm, type JurNorm } from '../components/perfil/fichaModel';
 import {
   getCredencialDdjjMeta, revelarCredencialDdjj, descartarBannerDdjj, instructivoDdjjUrl, PORTAL_DDJJ_URL,
+  fetchDdjjPresentadaCliente, type DdjjPresentadaCliente,
   type CredencialMeta,
 } from '@/services/api/ddjj';
 import { fetchClienteTramites, esTramiteDdjj, type ClienteTramite } from '@/services/api/portal-dashboard';
-import { PremiumBanner, type BannerTone } from '@/modules/portal/components/premiumBanner';
+import { PremiumBanner, premiumCtaClass, type BannerTone } from '@/modules/portal/components/premiumBanner';
 
 const ESTADOS_ABIERTOS = ['abierto', 'en_progreso', 'esperando_cliente'];
 
-type EstadoDdjj = 'asignada' | 'en_curso' | 'sin_servicio';
+type EstadoDdjj = 'asignada' | 'en_curso' | 'presentada' | 'sin_servicio';
 
 export function PortalDdjjPage() {
   const { user } = useAuth();
@@ -49,6 +50,8 @@ export function PortalDdjjPage() {
   const [cred, setCred] = useState<CredencialMeta | null>(null);
   const [credError, setCredError] = useState(false);
   const [tramites, setTramites] = useState<ClienteTramite[]>([]);
+  // DGG-290 (F1) · verdad de servidor "presentada" (acuse visible), no el cierre.
+  const [presentadaInfo, setPresentadaInfo] = useState<DdjjPresentadaCliente>({ presentada: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,10 +59,11 @@ export function PortalDdjjPage() {
     if (!adminId) { setLoading(false); return; }
     setLoading(true); setError(null); setCredError(false);
     try {
-      const [rP, rC, rT] = await Promise.all([
+      const [rP, rC, rT, rPres] = await Promise.all([
         getPerfilRegulatorio(adminId),
         getCredencialDdjjMeta(adminId),
         fetchClienteTramites(), // R19: universo completo, se filtra en memoria
+        fetchDdjjPresentadaCliente(),
       ]);
       if (!rP.ok) { setError(humanizeError(rP.error)); return; }
       setPerfil(rP.data);
@@ -67,6 +71,7 @@ export function PortalDdjjPage() {
       // meta NO asumimos sin_servicio (no mostramos el CTA comercial a un cliente que sí la tiene).
       if (rC.ok) setCred(rC.data); else setCredError(true);
       if (rT.ok) setTramites(rT.data);
+      if (rPres.ok) setPresentadaInfo(rPres.data);
     } catch {
       // §6 A#4: cualquier rejection (offline/abort) no debe dejar el Skeleton clavado.
       setError('No pudimos cargar tus datos de DDJJ. Reintentá en un momento.');
@@ -92,15 +97,27 @@ export function PortalDdjjPage() {
   const credPendiente = cred?.pendiente === true;
   // §6 C#1: espeja el gate server (servicio 'rpac_ddjj' O categoría 'dj').
   // DGG-246: criterio unificado en `esTramiteDdjj` (fuente única, R14/R15).
+  // DGG-290 (F1) · "presentada" = verdad de servidor (acuse visible), vía RPC.
+  const presentada = presentadaInfo.presentada;
+  const presentadaTramiteId = presentadaInfo.tramite_id ?? null;
+  // Un trámite 'dj' abierto cuenta como "en curso" SÓLO si no es el ya-presentado:
+  // un trámite comunicado pero aún abierto (TRM-00343) no debe decir "estamos gestionando".
   const tramiteDjAbierto = useMemo(
-    () => tramites.some((t) => esTramiteDdjj(t) && ESTADOS_ABIERTOS.includes(t.estado)),
-    [tramites],
+    () => tramites.some(
+      (t) => esTramiteDdjj(t) && ESTADOS_ABIERTOS.includes(t.estado) && t.id !== presentadaTramiteId,
+    ),
+    [tramites, presentadaTramiteId],
   );
+  // Precedencia: credenciales (launcher) > en curso (hay una nueva en gestión) >
+  // presentada (ya hay acuse) > sin servicio (CTA comercial). Así una DDJJ ya
+  // presentada nunca cae al pitch comercial ni contradice el aviso enviado.
   const estado: EstadoDdjj = credAsignada
     ? 'asignada'
     : credPendiente || tramiteDjAbierto
       ? 'en_curso'
-      : 'sin_servicio';
+      : presentada
+        ? 'presentada'
+        : 'sin_servicio';
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -133,6 +150,12 @@ export function PortalDdjjPage() {
         </div>
       ) : (
         <>
+          {/* DGG-290 · BANNER "PRESENTADA" — gateado por verdad de servidor (acuse
+              visible), no por cierre del trámite. Enlaza a la gestión (descarga del acuse). */}
+          {aplica && presentada && presentadaTramiteId && (
+            <PresentadaBanner tramiteId={presentadaTramiteId} />
+          )}
+
           {/* BANNER DE VENCIMIENTO (PBA/CABA, cuando hay fecha) */}
           {aplica && venc?.fecha && <VencimientoBanner fecha={venc.fecha} certeza={venc.certeza} />}
 
@@ -148,6 +171,10 @@ export function PortalDdjjPage() {
                 <LauncherCredenciales adminId={adminId} usuario={cred?.usuario ?? null} tienePassword={cred?.tienePassword ?? false} />
               ) : estado === 'en_curso' ? (
                 <EnCurso credPendiente={credPendiente} />
+              ) : estado === 'presentada' ? (
+                /* DGG-290: ya presentada → el PresentadaBanner de arriba lo comunica;
+                   acá sólo el instructivo. No mostramos el CTA comercial. */
+                null
               ) : (
                 <SinServicio />
               )}
@@ -161,6 +188,27 @@ export function PortalDdjjPage() {
         </>
       )}
     </div>
+  );
+}
+
+// ───────────────────────── Banner "presentada" (DGG-290) ─────────────────────────
+function PresentadaBanner({ tramiteId }: { tramiteId: string }) {
+  return (
+    <PremiumBanner
+      tone="logro"
+      ariaLabel="Tu declaración jurada fue presentada"
+      icon={<Check size={20} />}
+      kicker="Presentada"
+      title="Tu declaración jurada fue presentada"
+      actions={
+        <Link to={`/portal/gestiones/${tramiteId}`} className={premiumCtaClass('logro')}>
+          <FileText size={14} /> Ver mi presentación y descargar el acuse
+        </Link>
+      }
+    >
+      La presentamos ante el RPAC. En tu gestión vas a encontrar el acuse de presentación
+      para descargar cuando lo necesites.
+    </PremiumBanner>
   );
 }
 

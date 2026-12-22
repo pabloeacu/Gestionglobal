@@ -72,6 +72,27 @@ export async function comunicarPresentacionDdjj(
   return ok(data as unknown as DdjjComunicarResult);
 }
 
+/** DGG-290 · Estado de la secuencia DDJJ (acuse adjunto → facturado → comunicado)
+ *  para el banner-guía y los badges del detalle de trámite. Fuente única (RPC
+ *  `tramite_ddjj_estado`, staff-only). `es_ddjj=false` para trámites no-DDJJ. */
+export interface DdjjEstado {
+  es_ddjj: boolean;
+  docs_visibles?: number;
+  comprobantes?: number;
+  importe_total_fmt?: string | null;
+  /** ISO timestamptz del último aviso de presentación (sent/pending), o null si nunca se comunicó. */
+  comunicado_at?: string | null;
+  tiene_email?: boolean;
+}
+
+export async function fetchDdjjEstado(tramiteId: string): Promise<ApiResponse<DdjjEstado>> {
+  const { data, error } = await supabase.rpc('tramite_ddjj_estado', {
+    p_tramite_id: tramiteId,
+  } as never);
+  if (error) return fail('DDJJ_ESTADO_RPC', error.message, error);
+  return ok(data as unknown as DdjjEstado);
+}
+
 export async function iniciarDdjjExterna(
   input: DdjjExternaIniciarInput,
 ): Promise<ApiResponse<DdjjExternaResult>> {
@@ -88,9 +109,9 @@ export async function iniciarDdjjExterna(
   return ok(data as unknown as DdjjExternaResult);
 }
 
-/** DGG-289 · Registra en el trámite DDJJ los documentos de la presentación como
- *  una línea `documentacion_recibida`, **visible al cliente** por defecto (aparece
- *  en el Portal y queda descargable), SIN disparar el aviso genérico de avance —
+/** DGG-289/290 · Registra en el trámite DDJJ los documentos de la presentación como
+ *  una línea `ddjj_presentacion` ("Acuse de presentación"), **visible al cliente** por
+ *  defecto (aparece en el Portal y queda descargable), SIN disparar el aviso genérico —
  *  el canal de notificación es el botón premium "Comunicar al cliente" (F5). La
  *  visibilidad se logra silenciosamente (insert interno + UPDATE; no hay trigger
  *  de UPDATE). Devuelve el id de la línea creada. */

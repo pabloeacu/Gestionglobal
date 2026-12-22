@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Eye,
+  EyeOff,
   FileCheck,
   GraduationCap,
   Mail,
@@ -25,7 +26,7 @@ import { toast } from '@/lib/toast';
 import { humanizeError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/dates';
 import { abrirArchivoProtegido } from '@/lib/storageUrls';
-import { useConfirm } from '@/components/common';
+import { useConfirm, Tooltip } from '@/components/common';
 import {
   colorBadge,
   type TrackingLineaRow,
@@ -176,6 +177,31 @@ export function LineaTrackingCard({
             >
               {categoriaConfig?.label ?? linea.categoria}
             </span>
+            {/* DGG-290: badge de visibilidad — JL ve de un vistazo qué ve el cliente
+                (causa raíz de E-GG-352: "creyó que un adjunto no se mostraba"). */}
+            <Tooltip
+              label={
+                linea.visible_cliente
+                  ? 'El cliente ve esta línea y sus adjuntos en su Portal.'
+                  : 'Nota interna del equipo. El cliente NO la ve en su Portal.'
+              }
+            >
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1',
+                  linea.visible_cliente
+                    ? 'bg-cyan-50 text-cyan-700 ring-cyan-200'
+                    : 'bg-slate-100 text-slate-600 ring-slate-200',
+                )}
+              >
+                {linea.visible_cliente ? (
+                  <Eye className="h-3 w-3" />
+                ) : (
+                  <EyeOff className="h-3 w-3" />
+                )}
+                {linea.visible_cliente ? 'Visible al cliente' : 'Interno'}
+              </span>
+            </Tooltip>
             {linea.estado_asociado && (
               <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
                 <CheckCircle2 className="mr-1 h-3 w-3" />
@@ -272,16 +298,17 @@ export function LineaTrackingCard({
 
           {puedeReenviar && (
             <div className="mt-3">
-              <button
-                type="button"
-                onClick={() => void reenviar()}
-                disabled={reenviando}
-                title="Reenvía al cliente este avance por email con los adjuntos"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-brand-cyan/30 bg-brand-cyan-pale/40 px-2.5 py-1.5 text-xs font-semibold text-brand-cyan transition hover:bg-brand-cyan-pale disabled:opacity-50"
-              >
-                <Mail className="h-3.5 w-3.5" />
-                {reenviando ? 'Reenviando…' : 'Reenviar al cliente'}
-              </button>
+              <Tooltip label="Le reenvía al cliente ESTE avance por email (con los adjuntos) + aviso al portal. Para la DDJJ, el aviso principal es el botón «Comunicar al cliente» del trámite.">
+                <button
+                  type="button"
+                  onClick={() => void reenviar()}
+                  disabled={reenviando}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-brand-cyan/30 bg-brand-cyan-pale/40 px-2.5 py-1.5 text-xs font-semibold text-brand-cyan transition hover:bg-brand-cyan-pale disabled:opacity-50"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  {reenviando ? 'Reenviando…' : 'Reenviar al cliente'}
+                </button>
+              </Tooltip>
             </div>
           )}
 

@@ -16,6 +16,7 @@ import {
   Calendar as CalendarIcon,
   Check,
   Eye,
+  EyeOff,
   FileCheck,
   GraduationCap,
   Mail,
@@ -201,6 +202,23 @@ export function LineasTimeline({ lineas, categoriaConfigMap }: LineasTimelinePro
                               <Bell size={10} /> programada
                             </span>
                           )}
+                          {/* DGG-290: visibilidad para el cliente (anti-confusión JL) */}
+                          <span
+                            title={
+                              linea.visible_cliente
+                                ? 'El cliente ve esta línea en su Portal.'
+                                : 'Nota interna. El cliente no la ve.'
+                            }
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px]',
+                              linea.visible_cliente
+                                ? 'bg-cyan-50 text-cyan-700'
+                                : 'bg-slate-100 text-slate-500',
+                            )}
+                          >
+                            {linea.visible_cliente ? <Eye size={10} /> : <EyeOff size={10} />}
+                            {linea.visible_cliente ? 'Visible' : 'Interno'}
+                          </span>
                         </p>
                         <p className="text-[10px] text-brand-muted">
                           {formatDateTime(linea.created_at)}

@@ -294,7 +294,7 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
     if (urls.length > 0) {
       const linea = await adjuntarDocDdjjExterna(
         result.tramite_id,
-        `Documentación adjuntada al crear la presentación (${nombres.join(', ')})`,
+        `Acuse de presentación de la DDJJ (${nombres.join(', ')})`,
         urls,
         docsVisibles,
       );
@@ -600,8 +600,27 @@ export function WizardDdjjExterna({ open, onClose, clientePreseleccionado, onCre
                   onChange={(e) => setDocsVisibles(e.target.checked)}
                   className="mt-0.5 accent-brand-cyan"
                 />
-                <span>El cliente podrá ver y descargar estos documentos desde su Portal.</span>
+                <span>
+                  {docsVisibles ? (
+                    <>
+                      <strong>Visible al cliente.</strong> El cliente verá y podrá descargar estos
+                      documentos (el acuse) desde su Portal. Es lo recomendado: el acuse es el
+                      comprobante de la gestión.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Sólo interno.</strong> Estos documentos quedarán visibles sólo para
+                      gerencia; el cliente NO los verá en su Portal.
+                    </>
+                  )}
+                </span>
               </label>
+              {/* DGG-290 · guía del orden del procedimiento para gerencia */}
+              <p className="mt-2 rounded-lg border border-brand-cyan/20 bg-brand-cyan-pale/20 px-2.5 py-2 text-[11px] leading-relaxed text-brand-ink/75">
+                <strong>Cómo sigue:</strong> 1) adjuntás el acuse (acá) → 2) <em>Facturás la
+                presentación</em> → 3) desde el trámite, <em>Comunicás al cliente</em> (recién ahí le
+                llega el aviso de que su DDJJ fue presentada). Adjuntar el acuse NO le avisa todavía.
+              </p>
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">

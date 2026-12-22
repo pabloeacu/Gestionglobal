@@ -10170,4 +10170,43 @@ Miriam Alonso) + prueba en vivo (role-swap, portal con los 2 PDFs descargables, 
 restaurado exacto). Build limpio + types regenerados. **Flaggeadas a Pablo (producto/copy, NO
 defectos):** (i) sin "Comunicar" el cliente no recibe aviso; (ii) el mail F5 no menciona el acuse ni
 deep-linkea al trámite; (iii) botón "Reenviar al cliente" manda el mail genérico en la línea DDJJ;
-(iv) label "Documentación recibida" visto por el cliente.
+(iv) label "Documentación recibida" visto por el cliente. **→ resueltas en DGG-290.**
+
+## DGG-290 · DDJJ "insuperable": paridad de herramientas + señales premium + guías anti-error (2026-12-22, migs 0802-0805)
+
+**Pedido de Pablo:** cerrar las 4 DUDAS de DGG-289 y dejar el trámite DDJJ "inmejorable/insuperable":
+(a) **paridad de herramientas** con los demás tipos de trámite (adaptadas y premium), (b) **todas las
+señales premium** para la experiencia del cliente, (c) **minimizar a la mínima expresión las
+confusiones de JL** con tooltips, ventanas de advertencia y guías que le expliquen el procedimiento
+completo. Autonomía total; ejecutar todo sin re-preguntar.
+
+**Decisiones:**
+1. **Comunicación multicanal (resuelve DUDA i+ii):** al apretar "Comunicar al cliente" se dispara
+   mail con **deep-link** al trámite (`/portal/gestiones/<id>`) + **campanita** (`notif_emitir`,
+   siempre) + **push** (sólo si el cliente tiene suscripción; un solo push, NO doble). El mail F5
+   ahora menciona el acuse y linkea al trámite donde vive.
+2. **Invariante COMUNICADO ⟹ ACUSE DESCARGABLE (resuelve incoherencia aviso↔display):** no se puede
+   comunicar sin ≥1 línea de acuse **visible al cliente** con archivos (guard en
+   `tramite_ddjj_comunicar_presentacion`, mig 0805, simétrico al guard de comprobantes). El front
+   deshabilita "Comunicar" + tooltip-guía cuando `docs_visibles===0`. Así el aviso nunca promete un
+   acuse inexistente.
+3. **"Presentada" por verdad de servidor, no por cierre (resuelve incoherencia F1):** RPC cliente
+   `cliente_ddjj_presentada()` detecta la presentación por acuse visible; el portal gatea el banner
+   "Presentada" y el estado por eso (no por el trámite cerrado) y excluye el ya-presentado del "en
+   curso". Un trámite comunicado aún abierto ya no dice "estamos gestionando".
+4. **Paridad premium en gerencia:** badge Visible/Interno por línea (card + timeline + pestaña
+   Documentación), TRAMIX/Mesa de Entradas PBA habilitado para DDJJ, "Facturar presentación",
+   stepper-guía DDJJ (acuse→facturar→comunicar + "próximo paso"), helper `tramite_ddjj_estado`.
+5. **Anti-error JL:** 3 tooltips sobre los botones de acción (envueltos en `<span inline-flex>` por
+   el gotcha de `Button` sin forwardRef — ver E-GG-353/A2), hint "Cómo sigue" en el wizard, footer
+   del stepper con el caso comunicado-sin-acuse.
+
+**DUDA iii/iv (producto/copy) y menores B12/B16/A6/F5:** documentadas en E-GG-353 + PROJECT_STATUS
+(botón "Reenviar al cliente" genérico en la línea DDJJ; label "Documentación recibida"; EXECUTE anon
+por default; badge que excluye terminales; sin quick-edit post-alta; sin campanita retroactiva).
+
+**Cierre §6 (ineludible):** doble auditoría (3 agentes REVISAR + EJERCITAR e2e BEGIN/ROLLBACK) → 2
+críticos de coherencia (F1+F2) + 1 crítico de regresión propia (A2 tooltips mudos) + 1 menor (A4),
+todos saldados in-chunk. Smokes R16 (0 overloads) / R18 (guard con/sin acuse; RPC cliente ambos
+casos reales) OK. Build limpio + types regenerados. Prueba en vivo: pendiente de este cierre.
+Ver E-GG-353.
