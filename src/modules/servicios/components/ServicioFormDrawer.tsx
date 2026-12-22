@@ -292,6 +292,8 @@ export function ServicioFormDrawer({
             Si el comprobante se transforma en factura A, el IVA se
             calcula al desglosar — el TOTAL siempre se respeta.
             Dejá un precio vacío para que ese canal NO ofrezca este servicio.
+            Al guardar, este precio pasa a ser el precio vigente de
+            facturación (la regla base del tabulador se actualiza sola).
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field

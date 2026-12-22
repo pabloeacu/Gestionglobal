@@ -348,7 +348,9 @@ export function ServicioDetailPage() {
                           ? 'Alta'
                           : a.accion === 'cierre'
                             ? 'Cierre'
-                            : 'Baja'}{' '}
+                            : a.accion === 'auto_sync'
+                              ? 'Auto-sync de precio'
+                              : 'Baja'}{' '}
                       {a.monto_anterior != null && a.monto_nuevo != null && (
                         <span className="text-brand-muted">
                           · {fmtMoney(Number(a.monto_anterior))} →{' '}

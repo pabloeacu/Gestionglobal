@@ -8306,3 +8306,58 @@ obligación", commit 78c054c).
   el dato queda invisible para los lectores que matchean por bare. Smell check: cualquier
   `email_suppression.email` que contenga `<`, `>` o espacio es un bug de ingesta.
 - **Fecha / módulo:** 2026-12-21 · DGG-287 · `ses_feedback_ingest` · mig 0796.
+
+## E-GG-351 · "Edito el precio del servicio y no se guarda" → NO era persistencia: dos fuentes de verdad desincronizadas (y 2 bugs propios cazados en la §6)
+- **Síntoma (reporte de JL, 2026-12-21):** edita los valores de un servicio en `/servicios`
+  (botón EDITAR) y "al modificarlo no lo guarda". Caso real: `curso_formacion_rpac` ("Curso de
+  Capacitación Inicial o Formación, Pcia. Bs. As.").
+- **Causa raíz — NO hay bug de persistencia.** El `audit_log` prueba que JL guardó bien
+  `precio_publico/precio_cliente` 410000→510000. El problema es el **split de dos fuentes de
+  verdad** (el mismo de E-GG-337): (1) `servicios.precio_publico/precio_cliente` (ficha, landing,
+  presupuestos) vs (2) la **regla base de `tabulador_precios`**, que es lo que PREFIERE
+  `resolver_precio_servicio` y usan **facturación (prefill) y cierre DDJJ**. "Editar" tocaba (1)
+  pero NO (2), y no había auto-sync (decisión E-GG-337 "reconciliar a mano"). JL cambiaba el número
+  y *el número que él miraba* (el de facturación, 410k) no se movía → percibía "no se guarda".
+  Impacto contable real: `curso_formacion_rpac` facturaba 410k con precio público 510k =
+  **subfacturación silenciosa** (único servicio activo driftado, verificado).
+- **Decisión (Pablo, 2026-12-21): REVERTIR E-GG-337 → auto-sincronizar** ("un solo número manda en
+  todas las superficies", alinea con consistencia contable). Ver DGG-288.
+- **Fix — mig 0797 + 2 hotfixes de la doble auditoría §6:**
+  1. **0797:** trigger `AFTER UPDATE ON servicios` → `_servicios_sync_tabulador_base()` (SECDEF,
+     R17) que alinea la regla base ABIERTA del tabulador al `precio_base` del catálogo cuando cambia;
+     + extiende el CHECK de `precio_audit.accion` con `'auto_sync'`; + reconcile one-time del drift
+     (410k→510k). Smoke R18 OK.
+  2. **0798 (hotfix tz) — hallazgo §6 "verificar el caso reportado en su propia silla":** la 0797
+     usó `CURRENT_DATE` (fecha UTC del servidor) para cerrar/abrir reglas, pero `resolver_precio_servicio`
+     tiene `p_fecha DEFAULT hoy_ar()` (fecha Argentina) y los 3 llamadores del front NO pasan fecha.
+     En el borde horario (`CURRENT_DATE=2026-12-22` vs `hoy_ar()=2026-12-21`) la regla nueva quedaba
+     `vigente_desde=22/12` y el resolver (21/12) **seguía devolviendo 410k por un día** → el síntoma
+     persistía. Mi smoke inicial lo enmascaró porque medí con `CURRENT_DATE` en vez de `hoy_ar()`.
+     Fix: función y reconcile usan `hoy_ar()`; reparadas las 2 fechas ya escritas. Lección:
+     **medir con la MISMA fecha que usa el consumidor real** (`hoy_ar()`), no `CURRENT_DATE`.
+  3. **0799 (hotfix crítico B2) — hallazgo §6 "bordes temporales":** si existe una regla base
+     abierta de fecha **FUTURA** (la crea `ajuste_masivo_precios` con `vigente_desde=CURRENT_DATE+1`,
+     o `crearPrecio` futuro) y se edita el precio el mismo día, la rama ELSE la cerraba en
+     `hoy_ar()-1` → intervalo invertido (`desde futuro > hasta ayer`) → viola `chk_tabulador_fechas`
+     → **aborta el UPDATE de servicios = "no se guarda" de verdad** (el síntoma reintroducido en un
+     borde). Fix: regla abierta con `vigente_desde >= hoy_ar()` (hoy o futura) se corrige EN EL
+     LUGAR (sin cerrar/crear); cerrar-ayer/abrir-hoy sólo para reglas PASADAS. Smoke e2e del
+     escenario (ajuste futuro + editar mismo día) → 0 crash, 0 intervalos invertidos.
+  4. **Fan-out (mío):** al agregar `accion='auto_sync'` al CHECK, el Historial del detalle
+     (`ServicioDetailPage`) lo rotulaba "Baja" (rama `else`) → mostraba *"Baja · $410.000 →
+     $510.000"*. Agregada la rama `'auto_sync' → 'Auto-sync de precio'`.
+  5. **UI:** hint en `ServicioFormDrawer` ("al guardar, este precio pasa a ser el precio vigente de
+     facturación — la regla base del tabulador se actualiza sola").
+- **Verificación §6:** triple auditoría (3 agentes) + e2e en BD + prueba en vivo. resolver real
+  (`hoy_ar()`) = 510000; 0 drift activo; R16 0 overloads; R17 SECDEF OK; sin recursión; preferenciales
+  admin/consorcio/convenio intactos; bordes temporales (backdate devuelve histórico correcto).
+- **GAPs flaggeados a Pablo (decisiones de producto / otro subsistema — NO resueltos en el chunk):**
+  (i) **Drift INVERSO:** `ajuste_masivo_precios` y "Nuevo precio"/`crearPrecio` cambian la regla base
+  del tabulador pero NO actualizan `servicios.precio_publico` → el sync es unidireccional. Fixearlo
+  limpio requiere decidir la semántica "efecto mañana" de ajuste_masivo (+ `ajuste_masivo` usa
+  `CURRENT_DATE`, no `hoy_ar()`). (ii) Despublicar (precio_publico=NULL con precio_cliente ≠) ahora
+  mueve el precio facturado al precio_cliente en silencio. (iii) `cursos.precio_lista` (campus) es
+  fuente independiente sin FK a `servicios` → editar el precio del servicio NO cambia el precio de
+  inscripción del campus. Todos escritos en `PROJECT_STATUS.md` para la decisión de Pablo.
+- **Fecha / módulo:** 2026-12-22 · DGG-288 · `_servicios_sync_tabulador_base` / `tabulador_precios` ·
+  migs 0797 + 0798 + 0799.

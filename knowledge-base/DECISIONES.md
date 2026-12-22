@@ -10104,3 +10104,43 @@ tocar un edge money/sending-critical con drift R7. **No es retroactivo para el d
 **Cierre §6:** smoke e2e BEGIN/ROLLBACK contra datos reales (66→0 malformadas, 63 lexph a baja,
 función sintética suprime el bare no el crudo) + verificación post-apply (0 malformadas, R16 firma
 única, 0 overloads ambiguos).
+
+## DGG-288 · Auto-sincronización precio del catálogo ↔ regla base del tabulador (REVIERTE E-GG-337)
+
+**Contexto (reporte de JL · E-GG-351, 2026-12-22):** editar el precio de un servicio en `/servicios`
+"no lo guarda". No era persistencia: dos fuentes de verdad. "Editar" tocaba `servicios.precio_publico`
+pero facturación/DDJJ cobran desde la **regla base de `tabulador_precios`** (lo que prefiere
+`resolver_precio_servicio`), que no se sincronizaba (E-GG-337 "reconciliar a mano"). `curso_formacion_rpac`
+facturaba 410k con precio público 510k = subfacturación silenciosa.
+
+**Decisión de Pablo (2026-12-22): REVERTIR la decisión previa E-GG-337.** Ahora **un solo número manda**:
+al editar `precio_publico`/`precio_cliente`, la regla base del tabulador se actualiza **automáticamente**
+(trigger), para que el precio del catálogo == el precio facturado en todas las superficies. Alinea con la
+premisa de consistencia contable. (E-GG-337 había elegido NO auto-sync por miedo a pisar reglas base
+intencionales; el trigger lo acota: SÓLO toca la regla base GENERAL — admin/consorcio/convenio NULL —,
+nunca los precios preferenciales.)
+
+**Mecanismo (migs 0797 + 0798 + 0799):** trigger `AFTER UPDATE ON servicios` →
+`_servicios_sync_tabulador_base()` (SECURITY DEFINER, R17). Si cambió `precio_base` (= COALESCE del
+catálogo, lo mantiene el trigger BEFORE pre-existente) y hay regla base abierta: si es de **hoy o futura**
+la corrige en el lugar; si es **pasada** la cierra en `hoy_ar()-1` e inserta una nueva vigente desde
+`hoy_ar()` (preserva historia). Si no hay regla base, no hace nada (el resolver cae a `precio_base`, ya
+sincronizado). Idempotente (convive con ajuste_masivo). Loguea en `precio_audit` (accion `'auto_sync'`).
+**Usa `hoy_ar()` (fecha Argentina = default del resolver), NUNCA `CURRENT_DATE`** (lección E-GG-351/0798).
+
+**Dos bugs propios cazados por la doble auditoría §6 (y corregidos en el chunk):** (0798) había usado
+`CURRENT_DATE` en vez de `hoy_ar()` → en el borde horario el resolver devolvía el precio viejo un día más;
+(0799) la rama "cerrar+abrir" rompía (`chk_tabulador_fechas`) si la regla base abierta era futura (ajuste
+masivo con efecto mañana) → el guardado fallaba. Ver E-GG-351.
+
+**GAPs flaggeados para decisión de Pablo (NO resueltos — requieren decisión de producto / otro subsistema):**
+(a) **drift inverso**: `ajuste_masivo_precios` y "Nuevo precio" cambian la regla base pero NO el
+`precio_publico` (sync unidireccional); fixearlo requiere decidir la semántica "efecto mañana" de ajuste
+masivo; (b) despublicar (precio_publico→NULL con precio_cliente≠) mueve el precio facturado en silencio;
+(c) `cursos.precio_lista` (campus) es fuente independiente, desacoplada del servicio. Detallados en
+`PROJECT_STATUS.md`.
+
+**Cierre §6:** triple auditoría (3 agentes paralelos REVISAR) + e2e BEGIN/ROLLBACK (sube/baja, doble
+edición mismo día, sin-regla, preferenciales intactos, regla futura sin crash, bordes temporales) +
+verificación post-apply (resolver real `hoy_ar()`=510000, 0 drift, R16/R17 OK) + prueba en vivo. Build
+limpio + types regenerados.
