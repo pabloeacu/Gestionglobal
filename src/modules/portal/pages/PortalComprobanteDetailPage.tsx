@@ -14,10 +14,13 @@ import {
   Send,
   Wallet,
   CreditCard,
+  ClipboardList,
+  ArrowRight,
 } from 'lucide-react';
 import { generateComprobantePdf } from '@/modules/facturacion/lib/generateComprobantePdf';
 import { EnviarComprobanteModal } from '@/modules/facturacion/components/EnviarComprobanteModal';
 import { listarPagosComprobante } from '@/services/api/portal';
+import { fetchClienteTramites } from '@/services/api/portal-dashboard';
 import { formatDateShort, parseLocalDate } from '@/lib/dates';
 import {
   Button,
@@ -81,13 +84,19 @@ export function PortalComprobanteDetailPage() {
   const [loading, setLoading] = useState(true);
   const [enviarOpen, setEnviarOpen] = useState(false);
   const [pagos, setPagos] = useState<PagoRow[]>([]);
+  // DGG-291 (E-GG-359): si el comprobante nació de una gestión visible para el
+  // cliente (p. ej. la DDJJ, con su acuse), ofrecemos un link de vuelta a ella.
+  // Lo cruzamos contra los trámites del propio cliente para que el link NUNCA
+  // termine en un dead-end (la ficha de gestión redirige si no lo encuentra).
+  const [tramiteGestionId, setTramiteGestionId] = useState<string | null>(null);
 
   async function load() {
     if (!id) return;
     setLoading(true);
-    const [res, pagosRes] = await Promise.all([
+    const [res, pagosRes, tramitesRes] = await Promise.all([
       getComprobante(id),
       listarPagosComprobante(id),
+      fetchClienteTramites(false),
     ]);
     setLoading(false);
     if (!res.ok) {
@@ -98,6 +107,16 @@ export function PortalComprobanteDetailPage() {
     setItems(res.data.items);
     if (pagosRes.ok) {
       setPagos(pagosRes.data as unknown as PagoRow[]);
+    }
+    // DGG-291: el link a la gestión sólo aparece si el trámite estampado en el
+    // comprobante es efectivamente una gestión visible para este cliente.
+    const compTramiteId = (res.data.comprobante as { tramite_id: string | null })
+      .tramite_id;
+    if (compTramiteId && tramitesRes.ok) {
+      const visible = tramitesRes.data.some((t) => t.id === compTramiteId);
+      setTramiteGestionId(visible ? compTramiteId : null);
+    } else {
+      setTramiteGestionId(null);
     }
   }
 
@@ -273,6 +292,29 @@ export function PortalComprobanteDetailPage() {
           </div>
         </div>
       </section>
+
+      {/* DGG-291 · link de vuelta a la gestión que originó el comprobante
+          (p. ej. la DDJJ: desde ahí el cliente ve el estado y descarga el acuse). */}
+      {tramiteGestionId && (
+        <Link
+          to={`/portal/gestiones/${tramiteGestionId}`}
+          className="group flex items-center gap-3 rounded-2xl border border-brand-cyan/30 bg-brand-cyan/5 px-4 py-3 transition hover:border-brand-cyan hover:bg-brand-cyan/10 sm:px-5"
+        >
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-cyan/10 text-brand-cyan">
+            <ClipboardList size={18} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="kicker block text-brand-cyan">Gestión asociada</span>
+            <span className="block text-sm font-semibold text-brand-ink">
+              Ver la gestión de este comprobante y su documentación
+            </span>
+          </span>
+          <ArrowRight
+            size={18}
+            className="shrink-0 text-brand-cyan transition group-hover:translate-x-0.5"
+          />
+        </Link>
+      )}
 
       {/* KPI strip */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">

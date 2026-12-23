@@ -366,7 +366,11 @@ export function TrackingDetailPage() {
   // DGG-290 (F2) · no se puede comunicar sin un acuse visible al cliente (el mail
   // promete que el acuse está en su portal). Deshabilita el botón + guía al gerente,
   // evitando el error del backend. Sólo cuando ya se cargó el estado (evita falso bloqueo).
-  const ddjjFaltaAcuse = ddjjEstado != null && (ddjjEstado.docs_visibles ?? 0) === 0;
+  // DGG-291 (E-GG-361): el gate usa `tiene_acuse` (acuse REAL, categoría
+  // 'ddjj_presentacion') — misma definición que el guard del backend — y NO
+  // `docs_visibles` (que también cuenta 'documentacion_recibida'), para no habilitar
+  // el botón cuando el backend lo va a rechazar.
+  const ddjjFaltaAcuse = ddjjEstado != null && !ddjjEstado.tiene_acuse;
   useEffect(() => {
     if (!isStaff || !esDdjjTramite) return;
     let cancel = false;
@@ -2390,7 +2394,10 @@ function DdjjGuiaStepper({
   avisosOn: boolean;
   className?: string;
 }) {
-  const docsOk = (estado.docs_visibles ?? 0) >= 1;
+  // DGG-291 (E-GG-361): el paso "Acuse adjunto" refleja el acuse REAL
+  // (`tiene_acuse`), igual que el gate del botón y el guard del backend.
+  const acuseOk = !!estado.tiene_acuse;
+  const docsCount = estado.docs_visibles ?? 0;
   const factOk = (estado.comprobantes ?? 0) >= 1;
   const comOk = !!estado.comunicado_at;
   const pasos = [
@@ -2398,10 +2405,12 @@ function DdjjGuiaStepper({
       n: 1,
       label: 'Acuse adjunto',
       icon: <FileText className="h-4 w-4" />,
-      done: docsOk,
-      sub: docsOk
-        ? `${estado.docs_visibles} doc. visible${(estado.docs_visibles ?? 0) === 1 ? '' : 's'} al cliente`
-        : 'Adjuntá el acuse (visible al cliente)',
+      done: acuseOk,
+      sub: acuseOk
+        ? 'Acuse de presentación visible al cliente'
+        : docsCount >= 1
+          ? `Hay ${docsCount} doc. visible${docsCount === 1 ? '' : 's'}, pero falta el acuse de presentación`
+          : 'Adjuntá el acuse (visible al cliente)',
     },
     {
       n: 2,
@@ -2426,9 +2435,9 @@ function DdjjGuiaStepper({
   ];
   const idxActual = pasos.findIndex((p) => !p.done); // -1 = todo hecho
   const proximo =
-    comOk && !docsOk
+    comOk && !acuseOk
       ? 'Ojo: esta DDJJ ya fue comunicada al cliente pero NO tiene un acuse visible para él. Adjuntá el acuse (visible al cliente) para que pueda descargarlo, como le dijimos en el aviso.'
-      : !docsOk
+      : !acuseOk
       ? 'Próximo paso: adjuntá el acuse de presentación como una línea visible al cliente (botón «Agregar línea»). El cliente lo verá y podrá descargarlo desde su portal.'
       : !factOk
         ? 'Próximo paso: facturá la presentación con el botón «Facturar presentación» (un comprobante a la administración o uno por consorcio).'

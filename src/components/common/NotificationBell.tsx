@@ -25,6 +25,7 @@ import {
   Loader2,
   Sparkles,
   Briefcase,
+  Activity,
   CalendarClock,
   FileText,
   Info,
@@ -59,6 +60,7 @@ interface TipoMeta { icon: LucideIcon; chip: string }
 const FALLBACK_META: TipoMeta = { icon: Info, chip: 'bg-slate-100 text-slate-700' };
 const TIPO_META: Record<string, TipoMeta> = {
   solicitud_nueva:     { icon: Sparkles,      chip: 'bg-cyan-50 text-cyan-700'      },
+  tracking_avance:     { icon: Activity,      chip: 'bg-cyan-50 text-cyan-700'      },
   tracking_cerrado:    { icon: Briefcase,     chip: 'bg-violet-50 text-violet-700'  },
   vencimiento_proximo: { icon: CalendarClock, chip: 'bg-rose-50 text-rose-700'      },
   comprobante_pagado:  { icon: FileText,      chip: 'bg-amber-50 text-amber-700'    },

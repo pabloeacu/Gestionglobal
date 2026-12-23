@@ -11,16 +11,77 @@ import { ok, fail, type ApiResponse } from '@/lib/errors';
 
 const PLATAFORMA = 'ddjj';
 
-// F3 · URL pública del instructivo de DDJJ (bucket público formulario-descargas).
-// "Reemplazable": re-subir el PDF al MISMO path con upsert actualiza el instructivo
-// para todos sin tocar código ni deployar (patrón guía de bienvenida).
+// ─────────────────────────── Instructivos (asset público) ───────────────────────────
+// DGG-291 · Hay DOS aplicativos de DDJJ y el cliente elige el período con una lengüeta
+// en /portal/ddjj:
+//   · 2022–2025 → misgestiones.com.ar (aplicativo ANTERIOR) · instructivo de 9 pasos.
+//   · 2026      → ddjj.gstn.app       (aplicativo NUEVO)     · instructivo de 10 pasos.
+// Las MISMAS credenciales sirven para los dos sitios (el que ya las tiene cargadas no
+// necesita nada nuevo). El botón "Abrir el Portal" y el instructivo apuntan al destino
+// que corresponde al período elegido.
+//
+// "Reemplazable": re-subir el PDF al MISMO path con upsert actualiza el instructivo para
+// todos sin tocar código ni deployar (patrón guía de bienvenida).
 export const INSTRUCTIVO_DDJJ_PATH = 'ddjj/instructivo-ddjj-rpac.pdf';
-export function instructivoDdjjUrl(): string {
-  return supabase.storage.from('formulario-descargas').getPublicUrl(INSTRUCTIVO_DDJJ_PATH).data.publicUrl;
-}
+export const INSTRUCTIVO_DDJJ_2026_PATH = 'ddjj/instructivo-ddjj-rpac-2026.pdf';
 
-/** URL del Portal externo de Declaraciones Juradas (misgestiones.com.ar). */
+function instructivoPublicUrl(path: string): string {
+  return supabase.storage.from('formulario-descargas').getPublicUrl(path).data.publicUrl;
+}
+/** Instructivo del aplicativo ANTERIOR (DDJJ 2022–2025 · misgestiones.com.ar). */
+export function instructivoDdjjUrl(): string { return instructivoPublicUrl(INSTRUCTIVO_DDJJ_PATH); }
+/** Instructivo del aplicativo NUEVO (DDJJ 2026 · ddjj.gstn.app). */
+export function instructivoDdjj2026Url(): string { return instructivoPublicUrl(INSTRUCTIVO_DDJJ_2026_PATH); }
+
+/** Portal externo de DDJJ — aplicativo ANTERIOR (ejercicios 2022 a 2025). */
 export const PORTAL_DDJJ_URL = 'https://misgestiones.com.ar/login';
+/** Portal externo de DDJJ — aplicativo NUEVO (ejercicio 2026 en adelante). */
+export const PORTAL_DDJJ_2026_URL = 'https://ddjj.gstn.app/';
+
+// ─────────────────────────── Períodos de presentación (lengüetas del portal) ───────────────────────────
+export type DdjjPeriodoId = '2022_2025' | '2026';
+export interface DdjjPeriodo {
+  id: DdjjPeriodoId;
+  /** Etiqueta de la lengüeta (sólo los años). */
+  anios: string;
+  /** Subtítulo chico de la lengüeta. */
+  sublabel: string;
+  /** Texto para el aviso de confirmación ("del año 2026" / "de los años 2022 a 2025"). */
+  descripcion: string;
+  portalUrl: string;
+  /** Host visible (sin https) para el copy del launcher/aviso. */
+  portalHost: string;
+  instructivoUrl: () => string;
+  /** Cantidad de pasos del aplicativo (para el copy del instructivo). */
+  pasos: number;
+  /** DGG-291 · mes/año de la última revisión del instructivo (señal de vigencia al cliente). */
+  instructivoActualizado: string;
+}
+const DDJJ_PERIODO_2022_2025: DdjjPeriodo = {
+  id: '2022_2025', anios: '2022–2025', sublabel: 'Aplicativo anterior',
+  descripcion: 'de los años 2022 a 2025',
+  portalUrl: PORTAL_DDJJ_URL, portalHost: 'misgestiones.com.ar',
+  instructivoUrl: instructivoDdjjUrl, pasos: 9,
+  instructivoActualizado: 'noviembre 2025',
+};
+const DDJJ_PERIODO_2026: DdjjPeriodo = {
+  id: '2026', anios: '2026', sublabel: 'Aplicativo nuevo',
+  descripcion: 'del año 2026',
+  portalUrl: PORTAL_DDJJ_2026_URL, portalHost: 'ddjj.gstn.app',
+  instructivoUrl: instructivoDdjj2026Url, pasos: 10,
+  instructivoActualizado: 'diciembre 2026',
+};
+export const DDJJ_PERIODOS: readonly DdjjPeriodo[] = [DDJJ_PERIODO_2022_2025, DDJJ_PERIODO_2026];
+/** Default: el ejercicio vigente (2026). */
+export const DDJJ_PERIODO_DEFAULT: DdjjPeriodoId = '2026';
+/** Resuelve el período por id (type-safe, sin index access). */
+export function getDdjjPeriodo(id: DdjjPeriodoId): DdjjPeriodo {
+  return id === '2022_2025' ? DDJJ_PERIODO_2022_2025 : DDJJ_PERIODO_2026;
+}
+/** El "otro" período (para el aviso: "cambiá a la lengüeta X"). */
+export function otroDdjjPeriodo(id: DdjjPeriodoId): DdjjPeriodo {
+  return id === '2022_2025' ? DDJJ_PERIODO_2026 : DDJJ_PERIODO_2022_2025;
+}
 
 export type CredencialEstado = 'borrador' | 'propuesto' | 'publicado' | 'descartado';
 

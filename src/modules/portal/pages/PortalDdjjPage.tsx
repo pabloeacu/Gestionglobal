@@ -22,7 +22,8 @@ import {
   CalendarClock, ArrowRight, Info, Loader2, Sparkles, Clock, Lock,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { Button, Skeleton } from '@/components/common';
+import { Button, Skeleton, useConfirm } from '@/components/common';
+import { cn } from '@/lib/cn';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
 import { CertezaBadge } from '../components/perfil/CertezaBadge';
 import { toast } from '@/lib/toast';
@@ -31,8 +32,9 @@ import { formatDateLong, daysBetween } from '@/lib/dates';
 import { getPerfilRegulatorio, type PerfilRegulatorio } from '@/services/api/perfilRegulatorio';
 import { jurNorm, type JurNorm } from '../components/perfil/fichaModel';
 import {
-  getCredencialDdjjMeta, revelarCredencialDdjj, descartarBannerDdjj, instructivoDdjjUrl, PORTAL_DDJJ_URL,
-  fetchDdjjPresentadaCliente, type DdjjPresentadaCliente,
+  getCredencialDdjjMeta, revelarCredencialDdjj, descartarBannerDdjj,
+  fetchDdjjPresentadaCliente, DDJJ_PERIODOS, DDJJ_PERIODO_DEFAULT, getDdjjPeriodo, otroDdjjPeriodo,
+  type DdjjPresentadaCliente, type DdjjPeriodoId, type DdjjPeriodo,
   type CredencialMeta,
 } from '@/services/api/ddjj';
 import { fetchClienteTramites, esTramiteDdjj, type ClienteTramite } from '@/services/api/portal-dashboard';
@@ -54,6 +56,9 @@ export function PortalDdjjPage() {
   const [presentadaInfo, setPresentadaInfo] = useState<DdjjPresentadaCliente>({ presentada: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // DGG-291 · período de presentación elegido (lengüeta). Gobierna el link del Portal
+  // y el instructivo; las credenciales son las MISMAS para los dos. Default: 2026 (vigente).
+  const [periodoId, setPeriodoId] = useState<DdjjPeriodoId>(DDJJ_PERIODO_DEFAULT);
 
   async function load() {
     if (!adminId) { setLoading(false); return; }
@@ -165,10 +170,17 @@ export function PortalDdjjPage() {
           {/* GATING POR JURISDICCIÓN */}
           {jur === 'pba' ? (
             <>
+              {/* DGG-291 · lengüeta de período: gobierna el Portal y el instructivo de abajo. */}
+              <SwitchPeriodoDdjj value={periodoId} onChange={setPeriodoId} />
               {credError ? (
                 <CredErrorCard onRetry={() => void load()} />
               ) : estado === 'asignada' && adminId ? (
-                <LauncherCredenciales adminId={adminId} usuario={cred?.usuario ?? null} tienePassword={cred?.tienePassword ?? false} />
+                <LauncherCredenciales
+                  adminId={adminId}
+                  usuario={cred?.usuario ?? null}
+                  tienePassword={cred?.tienePassword ?? false}
+                  periodo={getDdjjPeriodo(periodoId)}
+                />
               ) : estado === 'en_curso' ? (
                 <EnCurso credPendiente={credPendiente} />
               ) : estado === 'presentada' ? (
@@ -178,7 +190,7 @@ export function PortalDdjjPage() {
               ) : (
                 <SinServicio />
               )}
-              <InstructivoCard />
+              <InstructivoCard periodo={getDdjjPeriodo(periodoId)} />
             </>
           ) : jur === 'caba' ? (
             <AvisoCaba />
@@ -298,8 +310,53 @@ function CredErrorCard({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+// ───────────────────────── Lengüeta de período (DGG-291) ─────────────────────────
+// Dual switch 2022–2025 / 2026: el cliente ve SÓLO el acceso + instructivo del período
+// que va a presentar (nunca los dos links a la vez). Mismas credenciales para ambos.
+function SwitchPeriodoDdjj({ value, onChange }: { value: DdjjPeriodoId; onChange: (v: DdjjPeriodoId) => void }) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4">
+      <p className="kicker inline-flex items-center gap-1.5 text-brand-cyan">
+        <CalendarClock size={13} /> ¿Qué año vas a presentar?
+      </p>
+      <div
+        role="tablist"
+        aria-label="Período de la Declaración Jurada"
+        className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-brand-cyan-pale/25 p-1.5"
+      >
+        {DDJJ_PERIODOS.map((p) => {
+          const active = p.id === value;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onChange(p.id)}
+              className={cn(
+                'flex flex-col items-center rounded-lg px-3 py-2.5 text-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan/50',
+                active ? 'bg-brand-cyan text-white shadow-sm' : 'text-brand-muted hover:bg-white hover:text-brand-ink',
+              )}
+            >
+              <span className="font-display text-base font-bold tracking-wide">{p.anios}</span>
+              <span className={cn('mt-0.5 text-[10px] font-semibold uppercase tracking-wide', active ? 'text-white/80' : 'text-brand-muted')}>
+                {p.sublabel}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[11px] text-brand-muted">
+        Elegí el año que vas a presentar. Las <strong>mismas credenciales</strong> sirven para los dos.
+      </p>
+    </section>
+  );
+}
+
 // ───────────────────────── Estado: credenciales asignadas (launcher) ─────────────────────────
-function LauncherCredenciales({ adminId, usuario, tienePassword }: { adminId: string; usuario: string | null; tienePassword: boolean }) {
+function LauncherCredenciales({ adminId, usuario, tienePassword, periodo }: { adminId: string; usuario: string | null; tienePassword: boolean; periodo: DdjjPeriodo }) {
+  const confirm = useConfirm();
+  const otro = otroDdjjPeriodo(periodo.id);
   const [pwd, setPwd] = useState('');
   const [revelada, setRevelada] = useState(false); // §6 #10: flag de cache (pwd '' sigue "revelada")
   const [ver, setVer] = useState(false);
@@ -328,26 +385,45 @@ function LauncherCredenciales({ adminId, usuario, tienePassword }: { adminId: st
     if (v === null) return;
     await writeClipboard(v, setCopiadoPwd);
   }
-  function abrirPortal() {
-    window.open(PORTAL_DDJJ_URL, '_blank', 'noopener,noreferrer');
+  async function abrirPortal() {
+    // DGG-291 · aviso de confirmación period-aware antes de salir al Portal externo (R13).
+    const ok = await confirm({
+      title: `Portal de DDJJ · ${periodo.anios}`,
+      message: (
+        <>
+          Vas a entrar al <strong>Portal de Declaraciones Juradas</strong> para presentar tu DDJJ{' '}
+          <strong className="text-brand-cyan">{periodo.descripcion}</strong>{' '}
+          <span className="text-brand-muted">({periodo.portalHost})</span>.
+          <br />
+          <br />
+          Si lo que necesitás es presentar declaraciones <strong>{otro.descripcion}</strong>, cerrá esta
+          ventana y cambiá a la lengüeta <strong className="text-brand-cyan">{otro.anios}</strong>.
+        </>
+      ),
+      confirmLabel: `Entrar al Portal ${periodo.anios}`,
+      cancelLabel: 'Cancelar',
+    });
+    if (!ok) return;
+    window.open(periodo.portalUrl, '_blank', 'noopener,noreferrer');
   }
   async function copiarUsuarioYAbrir() {
     if (usuario) {
-      try { await navigator.clipboard.writeText(usuario); toast.success('Usuario copiado · abrimos el Portal'); }
-      catch { /* igual abrimos */ }
+      try { await navigator.clipboard.writeText(usuario); toast.success('Usuario copiado al portapapeles'); }
+      catch { /* igual seguimos al aviso */ }
     }
-    abrirPortal();
+    await abrirPortal();
   }
 
   return (
     <section className="relative overflow-hidden rounded-2xl border-2 border-brand-cyan/30 bg-gradient-to-br from-brand-cyan-pale/40 via-white to-white p-5 shadow-sm">
       <TrianglesAccent position="top-right" size={110} tone="cyan" density="soft" className="opacity-20" />
       <div className="relative">
-        <p className="kicker inline-flex items-center gap-1.5 text-brand-teal"><KeyRound size={13} /> Tu acceso al Portal de DDJJ</p>
+        <p className="kicker inline-flex items-center gap-1.5 text-brand-teal"><KeyRound size={13} /> Tu acceso al Portal de DDJJ · {periodo.anios}</p>
         <h2 className="mt-1 font-display text-xl font-bold text-brand-ink">Ya tenés tus credenciales</h2>
         <p className="mt-1 text-sm text-brand-muted">
-          Ingresá al Portal de Declaraciones Juradas (misgestiones.com.ar) con estos datos. Se guardan
-          cifrados: nadie más que vos y Gestión Global los ve.
+          Ingresá al Portal de Declaraciones Juradas (<strong className="text-brand-ink">{periodo.portalHost}</strong>) con
+          estos datos. Las <strong className="text-brand-ink">mismas credenciales</strong> sirven para los dos períodos
+          (2022–2025 y 2026). Se guardan cifrados: nadie más que vos y Gestión Global los ve.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -409,8 +485,8 @@ function LauncherCredenciales({ adminId, usuario, tienePassword }: { adminId: st
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button variant="primary" onClick={abrirPortal}>
-            <ExternalLink size={15} /> Abrir el Portal de DDJJ
+          <Button variant="primary" onClick={() => void abrirPortal()}>
+            <ExternalLink size={15} /> Abrir el Portal {periodo.anios}
           </Button>
           <Button variant="secondary" onClick={() => void copiarUsuarioYAbrir()}>
             <Copy size={14} /> Copiar usuario y abrir
@@ -481,8 +557,8 @@ function SinServicio() {
         <p className="kicker inline-flex items-center gap-1.5 text-brand-teal"><Sparkles size={13} /> Un peso menos</p>
         <h2 className="mt-1 font-display text-xl font-bold text-brand-ink">Dejanos tu DDJJ a nosotros</h2>
         <p className="mt-2 text-sm text-brand-ink/85">
-          La Declaración Jurada anual lleva tiempo: 9 pasos por cada consorcio, documentación, cargas sociales, seguros,
-          proveedores y juicios. En Gestión Global <strong>la hacemos por vos</strong> y te acompañamos hasta presentarla.
+          La Declaración Jurada anual lleva tiempo: muchos pasos por cada consorcio, documentación, cargas sociales,
+          seguros, proveedores y juicios. En Gestión Global <strong>la hacemos por vos</strong> y te acompañamos hasta presentarla.
         </p>
         <ul className="mt-3 space-y-1.5 text-sm text-brand-ink/85">
           <li className="flex items-start gap-2"><Check size={15} className="mt-0.5 shrink-0 text-brand-cyan" /> Acceso al Portal de DDJJ con credenciales listas.</li>
@@ -502,9 +578,9 @@ function SinServicio() {
   );
 }
 
-// ───────────────────────── Instructivo ─────────────────────────
-function InstructivoCard() {
-  const url = useMemo(() => instructivoDdjjUrl(), []);
+// ───────────────────────── Instructivo (period-aware, DGG-291) ─────────────────────────
+function InstructivoCard({ periodo }: { periodo: DdjjPeriodo }) {
+  const url = useMemo(() => periodo.instructivoUrl(), [periodo]);
   return (
     <section className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex items-start gap-3">
@@ -512,8 +588,14 @@ function InstructivoCard() {
           <FileText size={18} />
         </span>
         <div>
-          <p className="font-display text-sm font-bold text-brand-ink">Instructivo paso a paso</p>
-          <p className="text-xs text-brand-muted">Cómo completar la DDJJ en el Portal, los 9 pasos explicados.</p>
+          <p className="font-display text-sm font-bold text-brand-ink">Instructivo DDJJ {periodo.anios}</p>
+          <p className="text-xs text-brand-muted">
+            Cómo completar tu DDJJ en {periodo.portalHost} — los {periodo.pasos} pasos, explicados.
+          </p>
+          {/* DGG-291 · señal de vigencia: el cliente sabe que mira la versión al día. */}
+          <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-brand-muted/80">
+            Actualizado: {periodo.instructivoActualizado}
+          </p>
         </div>
       </div>
       <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0">

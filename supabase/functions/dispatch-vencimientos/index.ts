@@ -102,6 +102,8 @@ const TEMPLATE_BY_TIPO: Record<string, string> = {
 const CLICK_URL_BY_TIPO: Record<string, string> = {
   renovacion_rpac: '/formulario/renovacion-rpac?origen=ofrecimiento',
   curso_rpa_caba: '/formulario/curso-actualizacion-caba?origen=ofrecimiento',
+  // DGG-291 · la DDJJ (PBA y CABA) deep-linkea al portal DDJJ (link + credenciales + instructivo).
+  ddjj_anual: '/portal/ddjj?origen=aviso',
   // DGG-231 · deep-link a la ficha regulatoria del cliente
   renovacion_matricula_declarada: '/portal/mi-ficha?origen=aviso',
   ddjj_anual_declarada: '/portal/mi-ficha?origen=aviso',
@@ -138,6 +140,14 @@ function resolveTemplate(tipo: string, jur: string): string {
     if (jur === 'caba') return 'vencimiento-matricula-caba';
     if (jur === 'neuquen') return 'aviso-matricula-neuquen';
     return 'vencimiento-declarado-cliente';
+  }
+  // DGG-291 · plantilla dedicada de DDJJ con CTA al portal DDJJ. CABA aclara que
+  // GG NO hace la gestoría (agenda profesional); PBA, que la gestiona por el cliente.
+  // INVARIANTE: ddjj_anual sólo existe para jur pba (tracking_programar_vencimientos_rpac)
+  // o caba (private.vencimientos_ensure_ddjj_caba). No hay mecanismo Neuquén; de aparecer
+  // uno, el default cae a la plantilla PBA (revisar el copy si alguna vez se materializa).
+  if (tipo === 'ddjj_anual') {
+    return jur === 'caba' ? 'vencimiento-ddjj-caba' : 'vencimiento-ddjj-cliente';
   }
   return TEMPLATE_BY_TIPO[tipo] ?? 'vencimiento_alerta_cliente';
 }
@@ -317,6 +327,11 @@ Deno.serve(async (req) => {
       const jur = jurMap.get(p.vencimiento_id) ?? 'pba'; // DGG-234 F4b
       const tipoLabel = resolveLabel(p.tipo, jur);
       const declarado = esDeclarado(p.tipo); // DGG-231
+      // DGG-291/E-GG-356: la DDJJ CABA es agenda del CLIENTE (GG no la gestiona) →
+      // mismo trato que 'declarado' para el push interno: sin push al gerente
+      // (no ensucia /gerencia/agenda/vencimientos con algo que GG no ejecuta).
+      const soloCliente = declarado || (p.tipo === 'ddjj_anual' && jur === 'caba');
+      const esDdjjTipo = p.tipo === 'ddjj_anual'; // DGG-291
       const admin = p.administracion_id ? adminMap.get(p.administracion_id) : null;
       const consorcio = p.consorcio_id ? consMap.get(p.consorcio_id) : null;
       const adminONombre = consorcio?.nombre ?? admin?.nombre ?? '—';
@@ -325,8 +340,8 @@ Deno.serve(async (req) => {
       // DGG-231: los recordatorios DECLARADOS no son servicios contratados con
       // GG → no notifican al gerente (no ensucian /gerencia/agenda/vencimientos).
       const pushKey = `${p.vencimiento_id}::${p.offset_dias}::push`;
-      if (declarado) {
-        // sólo avisamos al cliente; sin push interno.
+      if (soloCliente) {
+        // sólo avisamos al cliente; sin push interno (declarado o DDJJ CABA).
       } else if (yaProcesado.has(pushKey)) {
         skippedIdempotente++;
       } else if (staffIds.length === 0) {
@@ -384,7 +399,9 @@ Deno.serve(async (req) => {
           nombre_contacto: nombreContacto,
           tipo_label: tipoLabel,
           admin_o_consorcio: adminONombre,
-          fecha_vencimiento: p.fecha_vencimiento,
+          // DGG-291: la DDJJ usa plantillas premium cliente-facing → fecha en
+          // dd/mm/yyyy (no ISO). El resto de tipos conserva el valor histórico.
+          fecha_vencimiento: esDdjjTipo ? fechaAr(p.fecha_vencimiento) : p.fecha_vencimiento,
           dias_restantes: p.offset_dias,
           // DGG-231: frase situacional "según tus datos" para la plantilla declarada.
           frase_estado: declarado
@@ -436,12 +453,20 @@ Deno.serve(async (req) => {
               : p.offset_dias === 0
                 ? `Tu ${tipoLabel} vence hoy`
                 : `Tu ${tipoLabel} figura vencida`)
-          : (p.offset_dias === 0
-              ? `${tipoLabel}: vence hoy`
-              : `${tipoLabel}: vence en ${p.offset_dias} días`);
+          : esDdjjTipo
+            ? (p.offset_dias === 0
+                ? `Tu DDJJ anual vence hoy`
+                : `Tu DDJJ anual vence en ${p.offset_dias} días`)
+            : (p.offset_dias === 0
+                ? `${tipoLabel}: vence hoy`
+                : `${tipoLabel}: vence en ${p.offset_dias} días`);
         const notifCuerpo = declarado
           ? `Según el calendario de tu matrícula, ${fraseDeclarada(tipoLabel, p.fecha_vencimiento, p.offset_dias)}. Si ya la presentaste, cargá la fecha en tu ficha.`
-          : `Tu ${labelMinus(tipoLabel)} vence el ${p.fecha_vencimiento}. Iniciá la gestión con un click.`;
+          : esDdjjTipo
+            ? (jur === 'caba'
+                ? `Tu DDJJ (RPA CABA) vence el ${fechaAr(p.fecha_vencimiento)}. Te la recordamos para que no se te pase — en tu portal tenés el paso a paso para presentarla vos.`
+                : `Tu DDJJ anual (RPAC) vence el ${fechaAr(p.fecha_vencimiento)}. La gestionamos por vos: ingresá a tu portal.`)
+            : `Tu ${labelMinus(tipoLabel)} vence el ${p.fecha_vencimiento}. Iniciá la gestión con un click.`;
         const { error: errNotif } = await supabase.rpc('gg_notif_emitir_cliente', {
           p_user: admin.user_id,
           p_titulo: notifTitulo,

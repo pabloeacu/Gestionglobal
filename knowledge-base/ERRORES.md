@@ -8470,3 +8470,83 @@ obligación", commit 78c054c).
   F5 (sin campanita retroactiva para lo comunicado antes de 0802 — mitigado por el banner F1).
 - **Fecha / módulo:** 2026-12-22 · DGG-290 · `TrackingDetailPage.tsx` · `PortalDdjjPage.tsx` ·
   `tramite_ddjj_comunicar_presentacion` / `cliente_ddjj_presentada` · migs 0802-0805.
+
+---
+
+## DGG-291 — DDJJ "insuperable": lengüetas 2022-25 / 2026 + 8 hallazgos del repaso (2026-12-22)
+
+Chunk integrado: **Capa 2** (perfeccionar el procedimiento existente: los 8 hallazgos del repaso
+profundo) + **Capa 1** (feature aditiva nueva: el proveedor migró a un aplicativo 2026
+`https://ddjj.gstn.app/`; el sitio viejo `misgestiones.com.ar/login` queda para DDJJ 2022-2025).
+Todo PBA; CABA no tiene gestoría GG (es agenda profesional). Migs 0806-0808 + edge v29.
+
+- **E-GG-354 (#1 · regresión de verdad de servidor):** `cliente_ddjj_presentada()` y el guard de
+  `tramite_ddjj_comunicar_presentacion` contaban el acuse como `categoria IN ('ddjj_presentacion',
+  'documentacion_recibida')`. `documentacion_recibida` es "papelería recibida del cliente", **no**
+  acuse de presentación → un trámite con sólo esa línea podía marcarse "presentada" sin acuse real.
+  **Fix (mig 0806):** acuse real = **sólo** `ddjj_presentacion`. Backfill: 7 presentadas por acuse
+  real, 0 por docs-only → 0 regresión. *(Fan-out incompleto → E-GG-361.)*
+- **E-GG-355 (#7 · banner de credenciales en jurisdicción equivocada):** `credencial_reg_meta(...,'ddjj')`
+  marcaba `banner_pendiente` para cualquier admin, pero el launcher de credenciales DDJJ es PBA-only.
+  **Fix (mig 0806):** `v_es_pba` (rpac NOT NULL, o matrícula declarada pba) y `AND v_es_pba` sólo en
+  `banner_pendiente` del flujo `ddjj`. No toca `arca` ni los otros campos. E2E: PBA→true, CABA→false.
+- **E-GG-356 (#4 · CABA sin agenda ni aviso):** PBA tenía vencimiento DDJJ (31/03) materializado y
+  avisado; CABA (30/11) no existía como fila → el cliente CABA no tenía recordatorio. **Decisión
+  (Pablo):** aviso proactivo REAL aclarando que **GG NO hace la gestoría CABA** (a diferencia de
+  PBA); es "agenda profesional para que nada se te pase". **Fix (mig 0807):**
+  `private.vencimientos_ensure_ddjj_caba()` (SECDEF, idempotente) materializa `ddjj_anual`
+  jur=caba al 30/11 para cada matriculado CABA con email+user_id; cron mensual `gg-ddjj-caba-ensure`.
+- **E-GG-357 (#2 · DOCUMENTADO, no bug):** la ventana de 90d del home trae DDJJ PBA pero (hasta
+  0807) no CABA. Es intencional/temporal — resuelto al materializar CABA (E-GG-356). Sin acción extra.
+- **E-GG-358 (#5 · templates + ruteo del dispatch):** DDJJ `ddjj_anual` caía al template fallback
+  `vencimiento_alerta_cliente`. **Fix (mig 0807 + edge v29):** 2 templates `vencimiento-ddjj-cliente`
+  (PBA) y `vencimiento-ddjj-caba` (CABA, aclara "la presentás vos"); `resolveTemplate` rutea
+  `ddjj_anual` por jurisdicción; `CLICK_URL` → `/portal/ddjj?origen=aviso`; **push al gerente
+  suprimido** para CABA (`soloCliente`, agenda del cliente ≠ trabajo de GG). **#12:** `fecha_vencimiento`
+  se formatea `dd/mm/yyyy` (`fechaAr`) en mail+campanita (antes salía ISO crudo). **#13:** comentario-
+  invariante Neuquén (0 filas hoy; no cae en el ruteo CABA).
+- **E-GG-359 (#6 · comprobante sin volver a su gestión):** el detalle de comprobante del portal no
+  enlazaba a la gestión DDJJ que lo originó. **Fix:** `PortalComprobanteDetailPage` cross-chequea
+  `comprobantes.tramite_id` contra `fetchClienteTramites(false)` (universo completo, R19) y muestra
+  una card "Gestión asociada → /portal/gestiones/:id". Degradación segura (sin match → oculto).
+- **#3 (NotificationBell):** `tracking_avance` no tenía ícono/chip en la campanita → fix cosmético
+  (`Activity` + chip cyan). No toca el `tipo` emisor (gatea el badge "Mis gestiones · X nuevos").
+- **#8 (señal de vigencia del instructivo):** el PDF reversionado 2026 no se distinguía del viejo.
+  **Fix:** `DdjjPeriodo.instructivoActualizado` ('diciembre 2026' / 'noviembre 2025') + línea
+  "Actualizado: …" en la `InstructivoCard` y en el `.foot` de ambos PDFs (regenerados + re-subidos).
+
+### Hallazgos de la doble auditoría §6 (3 agentes REVISAR + EJERCITAR e2e) — saldados in-chunk
+
+- **E-GG-360 (G1/G2/G3 · fan-out de la DDJJ CABA a los lectores; latente 2027):** materializar la
+  DDJJ CABA como filas en `vencimientos` (E-GG-356) creó la fila, pero la intención "agenda del
+  cliente, no trabajo de GG" (que el edge ya aplica suprimiendo el push) **no se propagó** a los
+  lectores. **Fix (mig 0808, todos `CREATE OR REPLACE`, firmas intactas — R16):**
+  - **G1 `cliente_portal_dashboard`** — la card de oportunidad `ddjj_proxima` (≤60d) salía con copy/CTA
+    PBA ("Iniciar DDJJ" → `/formulario/ddjj-anual`) también para CABA, **contradiciendo** el mail CABA.
+    Ahora se bifurca por la jurisdicción de la propia fila: CABA → "Tu DDJJ (CABA) vence pronto / La
+    presentás vos / Ver cómo presentarla → `/portal/ddjj`". (§6-e coherencia aviso↔display.)
+  - **G2 `proximos_vencimientos`** (agenda + widget gerencia) y **G3 `kpis_dashboard_global`**
+    (contador "vencimientos próximos 30d") — mostraban/contaban la DDJJ CABA como carga de trabajo de
+    GG. Ahora `AND NOT (tipo='ddjj_anual' AND jurisdiccion='caba')`, coherente con la supresión de push.
+    E2E: G2 DDJJ-CABA en agenda=0 / PBA=12; G3 con CABA en ventana → contador 7 (no 8).
+- **E-GG-361 (C-G1 · fan-out incompleto de E-GG-354; latente, alcanzable por JL):** E-GG-354
+  endureció "acuse = `ddjj_presentacion`" en la RPC cliente y en el guard de comunicación, pero
+  **`tramite_ddjj_estado`** (lector de gerencia, mig 0804) seguía contando `docs_visibles` con
+  `documentacion_recibida` incluido. En `TrackingDetailPage` eso habilitaba el botón "Comunicar al
+  cliente" y marcaba el paso "Acuse adjunto ✓" aunque el backend luego **RECHAZARA** el envío por
+  falta de acuse real → gerente confundido. **Fix (mig 0808 + front):** `tramite_ddjj_estado` expone
+  `tiene_acuse` (EXISTS `ddjj_presentacion` visible+archivo, = criterio exacto del guard);
+  `docs_visibles` se conserva como conteo informativo. El gate del botón (`ddjjFaltaAcuse`) y el paso
+  "Acuse adjunto" del stepper pasan a `tiene_acuse`; el sub distingue "hay N docs, pero falta el
+  acuse". E2E: `tiene_acuse='true'` en presentada real. Lección (R-fan-out §6-a): al endurecer la
+  definición de un dato, **alinear TODOS los lectores** (productor + guard + lectores de gerencia), no
+  sólo el que disparó el bug.
+- **#12/#13 (B, edge):** ver E-GG-358 (fecha formateada + invariante Neuquén).
+- **Verificados SANOS (no re-tocar):** backfill no-retroactivo correcto (DDJJ CABA 2026 ya pasó);
+  idempotencia del dispatch (0 filas en `dispatch_vencimientos_log` para las 16 DDJJ); `jurMap` lee
+  `vencimientos.jurisdiccion` (0 filas DDJJ con jur NULL → fallback `?? 'pba'` nunca aplica a DDJJ);
+  NotificationBell cosmético sin tocar badge/mark-read; comprobante linkback portal-only, degradación
+  segura.
+- **Fecha / módulo:** 2026-12-22 · DGG-291 · migs 0806-0808 · edge `dispatch-vencimientos` v29 ·
+  `PortalDdjjPage.tsx` · `PortalComprobanteDetailPage.tsx` · `NotificationBell.tsx` ·
+  `TrackingDetailPage.tsx` · `ddjj.ts` / `ddjjExterna.ts` · instructivo 2026.

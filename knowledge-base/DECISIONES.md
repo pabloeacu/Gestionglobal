@@ -10210,3 +10210,34 @@ críticos de coherencia (F1+F2) + 1 crítico de regresión propia (A2 tooltips m
 todos saldados in-chunk. Smokes R16 (0 overloads) / R18 (guard con/sin acuse; RPC cliente ambos
 casos reales) OK. Build limpio + types regenerados. Prueba en vivo: pendiente de este cierre.
 Ver E-GG-353.
+
+## DGG-291 — DDJJ insuperable: lengüetas por año + CABA como agenda (2026-12-22)
+
+**Contexto:** el proveedor de DDJJ migró a un aplicativo 2026 (`https://ddjj.gstn.app/`); el sitio
+viejo (`misgestiones.com.ar/login`) queda para las DDJJ 2022-2025. Mismas credenciales en ambos.
+
+1. **Doble lengüeta por año en `/portal/ddjj` (PBA):** switch "2022-2025" / **"2026" (default)**, con
+   la estética de la plataforma (solo años). Al entrar al portal, modal `useConfirm` (R13) con el
+   **año en celeste/negrita** que aclara a qué aplicativo entra y guía "si querés presentar de años
+   anteriores, andá a la otra lengüeta". Instructivo reversionado 2026 servido desde Storage GG, con
+   señal "Actualizado: diciembre 2026". (Capa 1, aditiva — cero cambio a lo que funciona.)
+2. **CABA = agenda profesional, NO gestoría GG:** a diferencia de PBA (GG gestiona la DDJJ), en CABA
+   la presenta el cliente. Se le da **aviso proactivo real** (mail + campanita + banner + card del
+   home) con copy que lo aclara ("la presentás vos / te mostramos el paso a paso"), pero GG **no**
+   factura ni gestiona esa presentación. Consecuencia transversal: la DDJJ CABA se **excluye** de las
+   superficies de **carga de trabajo de gerencia** (push al gerente, agenda `proximos_vencimientos`,
+   KPI de vencimientos 30d), coherente entre sí (E-GG-358/360). Nota de producto: si se prefiriera que
+   gerencia SÍ vea la DDJJ CABA en su agenda, revertir G2/G3 de la mig 0808 (el cliente no depende de ellas).
+3. **Acuse = `ddjj_presentacion` únicamente, en TODA la cadena:** `documentacion_recibida` (papelería
+   del cliente) dejó de contar como presentación. Se alineó productor (RPC cliente), guard
+   (comunicar) **y** lector de gerencia (`tramite_ddjj_estado.tiene_acuse`), para que lo que ve el
+   gerente (botón habilitado, paso "Acuse ✓") coincida con lo que el backend permite. Ver E-GG-354/361.
+4. **KPIs/lectores sobre el universo, con la intención propagada (R19 + §6-a):** materializar un dato
+   (DDJJ CABA) obliga a revisar TODOS sus lectores; que el productor cree la fila no alcanza. La mig
+   0808 cierra el fan-out a dashboard-cliente / agenda-gerencia / KPI.
+
+**Cierre §6 (ineludible):** doble auditoría (3 agentes REVISAR + EJERCITAR e2e BEGIN/ROLLBACK): 8
+hallazgos del repaso + 2 GAP de coherencia (E-GG-360 G1/G2/G3) + 1 fan-out incompleto (E-GG-361) +
+2 menores del edge (#12/#13), todos saldados in-chunk (migs 0806-0808 + edge v29 + front + ERRORES).
+Smokes R16 (0 overloads) / R18 (readers e2e con TZ alineada; acuse con/sin) OK. Build limpio + types
+sin diff. Ver E-GG-354…361.

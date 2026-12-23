@@ -77,7 +77,11 @@ export async function comunicarPresentacionDdjj(
  *  `tramite_ddjj_estado`, staff-only). `es_ddjj=false` para trámites no-DDJJ. */
 export interface DdjjEstado {
   es_ddjj: boolean;
+  /** Conteo informativo de documentos visibles al cliente (cualquier categoría). */
   docs_visibles?: number;
+  /** DGG-291: acuse REAL adjunto (categoría 'ddjj_presentacion') — misma definición
+   *  que el guard del backend. Gatea el botón "Comunicar" y el paso "Acuse adjunto". */
+  tiene_acuse?: boolean;
   comprobantes?: number;
   importe_total_fmt?: string | null;
   /** ISO timestamptz del último aviso de presentación (sent/pending), o null si nunca se comunicó. */
