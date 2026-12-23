@@ -117,6 +117,30 @@ export async function conciliarPago(input: {
   return ok(data as string);
 }
 
+export interface ConciliarLoteItem { comprobanteId: string; monto: number }
+
+// DGG-292 (reporte JL #1) · Gerencia concilia un pago informado contra VARIOS comprobantes
+// en UNA operación (1 movimiento + N imputaciones). Caso: el cliente pidió un comprobante
+// por consorcio pero transfirió el TOTAL de una vez (MIRIAM E. ALONSO: $101.500 = 7×$14.500).
+// El movimiento lleva monto = Σ(items); cada ítem se imputa a su comprobante (≤ su saldo).
+export async function conciliarPagoLote(input: {
+  pagoId: string; cajaId: string; categoriaId: string;
+  items: ConciliarLoteItem[];
+  fecha?: string | null; partnerId?: string | null; referencia?: string | null;
+}): Promise<ApiResponse<string>> {
+  const { data, error } = await rpc('pago_conciliar_lote', {
+    p_pago_id: input.pagoId,
+    p_caja_id: input.cajaId,
+    p_categoria_id: input.categoriaId,
+    p_items: input.items.map((i) => ({ comprobante_id: i.comprobanteId, monto: i.monto })),
+    p_fecha: input.fecha ?? null,
+    p_partner_id_atribucion: input.partnerId ?? null,
+    p_referencia: input.referencia ?? null,
+  });
+  if (error) return fail('PAGO_CONCILIAR_LOTE', error.message, error);
+  return ok(data as string);
+}
+
 // Gerencia rechaza.
 export async function rechazarPago(pagoId: string, motivo: string): Promise<ApiResponse<true>> {
   const { error } = await rpc('pago_rechazar', { p_pago_id: pagoId, p_motivo: motivo });

@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/common';
 import { toast } from '@/lib/toast';
 import {
   fetchClienteTramites,
+  esTramiteDdjj,
   type ClienteTramite,
 } from '@/services/api/portal-dashboard';
 import { fetchMiEsNoPba } from '@/services/api/perfilRegulatorio';
@@ -236,6 +237,13 @@ function TramiteCard({ t }: { t: ClienteTramite; onOpen?: (t: ClienteTramite) =>
               <span className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase ${TONE_BADGE[estadoInfo.tone]}`}>
                 {estadoInfo.label}
               </span>
+              {/* DGG-292 (reporte JL): el cliente veía dos DDJJ idénticas sin saber el año.
+                  Chip de período para distinguirlas (el año se asigna en el wizard). */}
+              {esTramiteDdjj(t) && t.periodo && (
+                <span className="inline-flex items-center rounded-full bg-brand-cyan-pale/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tabular text-brand-cyan">
+                  Período {t.periodo}
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-[11px] text-brand-muted">
               <span className="font-mono">{t.codigo}</span>

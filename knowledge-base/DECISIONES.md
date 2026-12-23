@@ -10241,3 +10241,37 @@ hallazgos del repaso + 2 GAP de coherencia (E-GG-360 G1/G2/G3) + 1 fan-out incom
 2 menores del edge (#12/#13), todos saldados in-chunk (migs 0806-0808 + edge v29 + front + ERRORES).
 Smokes R16 (0 overloads) / R18 (readers e2e con TZ alineada; acuse con/sin) OK. Build limpio + types
 sin diff. Ver E-GG-354…361.
+
+---
+
+## DGG-292 · DDJJ + cobranza: las 4 necesidades de JL del Google Doc (2026-12-23)
+
+JL dejó 4 necesidades (con imágenes y comentarios) en la 1ª pestaña del Doc. Decisiones de fondo
+al resolverlas (detalle técnico en E-GG-362…365):
+
+1. **Cobranza en lote = 1 movimiento + N imputaciones (no N movimientos):** cuando un cliente paga
+   el total pero pidió comprobante por consorcio, se registra **una** operación — un movimiento con
+   `comprobante_id NULL` (`monto=Σ`) y N `movimiento_imputaciones`. Es coherente con todo el modelo
+   contable, que lee cobranzas por `movimiento_imputaciones` (nunca por `movimientos.comprobante_id`),
+   así que extracto, KPIs, morosos, partner y portal lo muestran bien sin tocar ningún lector. Un
+   solo `partner_id_atribucion` por operación (modelo "un partner por operación"); si el negocio
+   pidiera split por comprobante, es cambio de producto.
+2. **El período de la DDJJ es un DATO que debe VERSE en toda superficie, no sólo existir:** `tramites.
+   periodo` ya estaba; se expone en la RPC del portal y se muestra como chip "Período AAAA" en portal
+   y gerencia. R14 se satisface por el control en el ALTA (no se agrega quick-edit — el período no se
+   reclasifica a mano por ahora).
+3. **"Presentada" es período-aware:** el banner del portal y su link se derivan del acuse del AÑO que
+   el cliente mira (lengüeta), no del último acuse global. Una presentada sin período mapeable se
+   muestra en la lengüeta activa (nunca se pierde el acuse). El banner de acuse es PBA-only (GG no
+   hace gestoría CABA).
+4. **El comprobante es un render único (jsPDF) para pantalla y PDF:** al corregir el overflow del
+   concepto se arregla lo que el usuario ve en el preview y en la descarga a la vez; la vista
+   on-screen en `<table>` ya envolvía bien.
+
+**Cierre §6 (ineludible):** doble auditoría (3 agentes REVISAR — A: Need1+Need2+gerencia · B:
+migraciones+seguridad+fan-out · C: portal Need3+Need4 matriz estado×superficie — + EJERCITAR e2e
+BEGIN/ROLLBACK). 0 críticos; hallazgos menores saldados in-chunk: REVOKE anon + dedup guard (0809),
+fallback período-NULL + gate PBA + pista solapa vacía (PortalDdjjPage), salto de página de TOTALES
+(PDF). Smokes R16 (0 overloads, singular `cliente_ddjj_presentada` dropeada) / R18 (lote real
+imputa+reversa; dedup RAISE; Lopreiato 4 períodos) OK. Build limpio + types sin diff. Ver
+E-GG-362…365.

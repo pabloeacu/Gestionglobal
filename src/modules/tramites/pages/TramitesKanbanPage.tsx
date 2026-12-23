@@ -271,6 +271,8 @@ export function TramitesKanbanPage() {
                               </Link>
                               <p className="mt-0.5 truncate text-[11px] text-brand-muted">
                                 {TRAMITE_CATEGORIA_LABEL[t.categoria as TramiteCategoria]}
+                                {/* DGG-292 (reporte JL): distinguir a qué año corresponde la DDJJ. */}
+                                {t.categoria === 'dj' && t.periodo && <> · <span className="font-semibold text-brand-cyan tabular">Período {t.periodo}</span></>}
                                 {t.administracion_nombre && <> · {t.administracion_nombre}</>}
                               </p>
                               {t.comprobante_pendiente && (

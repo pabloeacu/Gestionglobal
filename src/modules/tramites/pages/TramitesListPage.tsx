@@ -536,6 +536,10 @@ export function TramitesListPage() {
                               <span className="block">
                                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider text-brand-muted">{r.codigo}</span>{' '}
                                 <span className="text-[11px] text-brand-muted">{TRAMITE_CATEGORIA_LABEL[r.categoria as TramiteCategoria]}</span>
+                                {/* DGG-292 (reporte JL): el año de la DDJJ, visible "desde afuera" en la grilla. */}
+                                {r.categoria === 'dj' && r.periodo && (
+                                  <span className="ml-1 text-[11px] font-semibold text-brand-cyan tabular">· Período {r.periodo}</span>
+                                )}
                               </span>
                               {/* Ellipsis + tooltip con el título completo (pedido Pablo 28/07:
                                   no se suprime info — se lee entera al posar el mouse). */}

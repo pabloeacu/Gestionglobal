@@ -8550,3 +8550,96 @@ Todo PBA; CABA no tiene gestoría GG (es agenda profesional). Migs 0806-0808 + e
 - **Fecha / módulo:** 2026-12-22 · DGG-291 · migs 0806-0808 · edge `dispatch-vencimientos` v29 ·
   `PortalDdjjPage.tsx` · `PortalComprobanteDetailPage.tsx` · `NotificationBell.tsx` ·
   `TrackingDetailPage.tsx` · `ddjj.ts` / `ddjjExterna.ts` · instructivo 2026.
+
+---
+
+## E-GG-362..365 · DGG-292 — 4 necesidades de JL (doc DDJJ, 1ª pestaña) — 2026-12-23
+
+JL dejó 4 necesidades con imágenes/comentarios en el Google Doc. Resueltas en profundidad,
+aditivamente, con doble auditoría §6 (3 agentes REVISAR + EJERCITAR e2e) y los hallazgos
+propios saldados in-chunk. Migs **0809 / 0810 / 0811**.
+
+### E-GG-365 (Need #1) · Conciliar UN pago informado contra VARIOS comprobantes en una sola operación
+- **Caso real:** un cliente pidió comprobante por consorcio pero transfirió el TOTAL (MIRIAM E.
+  ALONSO: $101.500 = 7 × $14.500). El modal "Conciliar pago" sólo imputaba a **un** comprobante
+  por vez → JL debía inventar 7 operaciones o imputar mal.
+- **Fix (mig 0809):** RPC nueva `pago_conciliar_lote(p_pago_id, p_caja_id, p_categoria_id, p_items
+  jsonb, p_fecha, p_partner_id_atribucion, p_referencia)` SECDEF staff-only (`is_staff`) que inserta
+  **1 movimiento** (`monto=Σitems`, `comprobante_id NULL`, `consorcio_id NULL`, `origen='facturacion'`)
+  + **N imputaciones** (`movimiento_imputaciones`), marca el pago `conciliado` y notifica al cliente
+  (espeja `pago_conciliar` single). Validaciones por ítem: comprobante no anulado, misma
+  administración que el pago, monto>0 y ≤ `saldo_pendiente+0.001`. **Front:** `ConciliarModal` suma
+  modo "Varios comprobantes" (visible con ≥2 comprobantes) = checklist editable monto-por-fila +
+  "Seleccionar todos" + total corriente vs. lo informado; el modo single quedó intacto (excedente
+  E-GG-128, preview, referencia). **Parche aditivo en `desimputar_cobranza`:** al quitar la última
+  imputación de un lote huérfano (`comprobante_id IS NULL`) ahora borra el movimiento (antes quedaba
+  un movimiento a cuenta con saldo 0).
+- **§6 fan-out (Agente B, verificado SANO):** todo el modelo lee cobranzas por
+  `movimiento_imputaciones`, **nunca** por `movimientos.comprobante_id` → el lote aparece bien en
+  extracto cta cte (N renglones "abono"), resumen/morosos/KPIs, detalle de comprobante del portal,
+  rendición/sábana de partner y lista de Finanzas. Reversa PARCIAL (desimputar 1 de N vía el botón
+  del detalle): el remanente queda como crédito **`pago_a_cuenta`** real (visible en
+  `listar_creditos_administracion` + extracto), no fantasma — verificado contra el body de la RPC.
+- **Hallazgos §6 propios saldados in-chunk (0809 v2):** (B#1, R3/E-GG-119) faltaba
+  `REVOKE EXECUTE … FROM PUBLIC, anon` en `pago_conciliar_lote` (no explotable por el gate
+  `is_staff`, pero rompía la paridad con `pago_conciliar`) → agregado (anon_exec=false verificado);
+  (A#5) un comprobante repetido en `p_items` sobre-imputaría (el front no lo produce, pero la RPC es
+  pública; el trigger `trg_imp_validar_sum_total` igual lo frena con error críptico) → **dedup guard**
+  con mensaje claro "No repitas un comprobante en el lote". E2E: `dedup_raised=t` + `normal_ok=t`,
+  todo `BEGIN/ROLLBACK`.
+
+### E-GG-362 (Need #2) · Concepto largo que se SUPERPONE con Precio/Importe (pantalla + PDF)
+- **Caso:** Lopreiato DD.JJ. 2023 (6 consorcios) — la descripción larga pisaba las columnas
+  numéricas en el comprobante.
+- **Causa raíz:** `generateComprobantePdf.ts` dibujaba la descripción con `doc.text(desc, x, y)`
+  **sin `maxWidth`** y con alto de fila fijo (`cardH=14/10`) → overflow horizontal sobre CANT/Precio/
+  IVA/Importe. (La vista on-screen usa `<table>`/`<td>`, que envuelve sola: el overlap era 100% del
+  render jsPDF, que es lo que se ve "en pantalla" como preview y al descargar — mismo render.)
+- **Fix:** `splitTextToSize(desc, descMaxW)` (descMaxW = hueco real hasta CANT, con colchón 16mm,
+  con/sin IVA), alto de fila que **crece** con el texto (`cardH = max(10, descBlockH + subH + 3)`),
+  números **centrados** verticalmente al alto real de la fila, y **salto de página determinístico**
+  antes de dibujar una fila que no entra (sin cortar fichas). Regresión 1-línea verificada idéntica
+  al layout previo.
+- **Hallazgo §6 propio (A#23) saldado in-chunk:** con una página LLENA de ítems + IVA discriminado
+  (hasta 4 subfilas), el bloque TOTALES podía solaparse con el footer. Raro (sólo A/B; el 100% de
+  prod son X sin IVA), pero se agregó **salto de página condicional** antes del bloque de totales.
+
+### E-GG-363 (Need #3) · Período/año de cada DDJJ invisible (portal cliente + panel gerencia)
+- **Caso:** dos DDJJ idénticas en la lista, sin forma de distinguir el año (Lopreiato tiene
+  2022/2023/2024/2025).
+- **Causa raíz (fan-out de lector):** el dato existe hace rato en `tramites.periodo` (texto '2022'…
+  '2026'), pero la RPC del portal `cliente_tramites_listar` **no lo devolvía** y las grillas de
+  gerencia no lo mostraban.
+- **Fix:** (mig 0810, DROP+CREATE porque cambia el tipo de retorno — R16) `cliente_tramites_listar`
+  suma `periodo` (+ `created_at`) al `RETURNS TABLE`; `ClienteTramite` + chip "Período AAAA" en
+  `PortalGestionesPage` (sólo DDJJ); chips análogos en `TramitesListPage` y `TramitesKanbanPage` de
+  gerencia (que ya traían `periodo` por `select('*')`). R14 OK: `periodo` se setea en el ALTA del
+  trámite (control en el alta) — el chunk sólo agrega DISPLAY de un campo preexistente. E2E:
+  Lopreiato devuelve 4 DDJJ con periodo 2022/2023/2024/2025 distinguibles.
+
+### E-GG-364 (Need #4) · Banner "Tu DDJJ fue presentada" iba SIEMPRE a la última presentada
+- **Caso:** JL creía corregido; confirmado AÚN bugueado — el banner del portal linkeaba siempre al
+  acuse más reciente, ignorando el año que el cliente miraba.
+- **Causa raíz:** `cliente_ddjj_presentada()` (singular) devolvía sólo el último acuse; el banner no
+  era período-aware.
+- **Fix:** (mig 0811, DROP singular + RPC nueva plural `cliente_ddjj_presentadas()`) devuelve
+  `jsonb_agg({tramite_id, periodo, presentada_at})` sobre **TODOS** los períodos (acuse visible real).
+  `PortalDdjjPage` filtra por la lengüeta activa (`periodoLenguetaId`) y el `PresentadaBanner` linkea
+  al acuse del año correcto (single → `/portal/gestiones/{id}`; plural → lista "Mis gestiones" con el
+  período por tarjeta). E2E: Lopreiato → 4 acuses, cada uno alcanzable por su año.
+- **Hallazgos §6 propios saldados in-chunk (Agente C):** (C#1 robustez) una presentada con `periodo`
+  NULL/no-parseable no mapea a ninguna lengüeta → quedaría invisible (regresión vs. el banner viejo
+  "siempre visible"); 0 casos hoy, pero se agregó **fallback**: período no-mapeable ⇒ se muestra en
+  la lengüeta activa (nunca desaparece el acuse). (C#7) el banner era alcanzable en CABA (GG no hace
+  gestoría CABA) → gate `gestoriaDisponible` (PBA-only). (C#2) la solapa default 2026 quedaba "vacía"
+  para quien sólo tiene DDJJ 2022–2025 (Lopreiato) → **pista** "tus declaraciones de otros años están
+  en la otra solapa".
+
+**Lección transversal (R-fan-out §6-a):** 3 de las 4 necesidades eran lectores incompletos de un
+dato que YA existía (cobranza vía imputaciones, `tramites.periodo`, acuse por período). El productor
+tenía el dato; el bug vivía en el lector que lo filtraba/omitía. Enumerar TODOS los lectores al tocar
+un dato sigue siendo la red que caza estos huecos.
+
+- **Fecha / módulo:** 2026-12-23 · DGG-292 · migs 0809·0810·0811 · `generateComprobantePdf.ts` ·
+  `PagosInformadosPage.tsx` · `pagosReportados.ts` · `PortalDdjjPage.tsx` · `ddjj.ts` ·
+  `portal-dashboard.ts` · `PortalGestionesPage.tsx` · `TramitesListPage.tsx` · `TramitesKanbanPage.tsx`.

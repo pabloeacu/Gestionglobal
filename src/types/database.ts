@@ -10681,7 +10681,7 @@ export type Database = {
           tipo: string
         }[]
       }
-      cliente_ddjj_presentada: {
+      cliente_ddjj_presentadas: {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
@@ -10755,6 +10755,7 @@ export type Database = {
           estado: string
           horas_desde_actividad: number
           id: string
+          periodo: string
           prioridad: string
           servicio_codigo: string
           servicio_id: string
@@ -12797,6 +12798,18 @@ export type Database = {
           p_pago_id: string
           p_partner_id_atribucion?: string
           p_permitir_excedente?: boolean
+          p_referencia?: string
+        }
+        Returns: string
+      }
+      pago_conciliar_lote: {
+        Args: {
+          p_caja_id: string
+          p_categoria_id: string
+          p_fecha?: string
+          p_items: Json
+          p_pago_id: string
+          p_partner_id_atribucion?: string
           p_referencia?: string
         }
         Returns: string

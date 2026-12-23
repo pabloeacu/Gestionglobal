@@ -12,6 +12,7 @@ import { formatDateShort } from '@/lib/dates';
 import {
   listPagosReportadosGerencia,
   conciliarPago,
+  conciliarPagoLote,
   rechazarPago,
   getComprobantePagoUrl,
   type PagoReportadoGerencia,
@@ -214,6 +215,12 @@ function ConciliarModal({
   // informó el cliente (puede venir vacío); gerencia lo completa o corrige. Va al
   // movimiento (referencia) → se muestra como "Transf N°".
   const [referencia, setReferencia] = useState<string>(pago.referencia ?? '');
+  // DGG-292 (reporte JL #1): el cliente pidió un comprobante por consorcio pero
+  // transfirió el TOTAL de una vez → imputar la cobranza a VARIOS comprobantes en
+  // una sola operación. `modo='lote'` = selección múltiple; `loteSel` mapea
+  // comprobanteId → monto (string editable); presencia de la clave = tildado.
+  const [modo, setModo] = useState<'single' | 'lote'>('single');
+  const [loteSel, setLoteSel] = useState<Record<string, string>>({});
 
   useEffect(() => {
     // Comprobantes del cliente con saldo pendiente, para elegir a cuál imputar.
@@ -237,16 +244,54 @@ function ConciliarModal({
   const bloqueaExcedente = excedeSaldo && !permitirExcedente;
   const excedente = excedeSaldo ? montoNum - saldoComp : 0;
   const saldoDespues = saldoComp - (montoValido ? montoNum : 0);
-  // Gateamos en compSel (no compId): si el comprobante preseleccionado ya no
-  // tiene saldo (no entra en la lista filtrada), compSel es undefined → botón
-  // deshabilitado, en vez de habilitarse con saldoComp=0 (auditoría §6 A#4).
+
+  // ── Modo LOTE (DGG-292) ──────────────────────────────────────────────────
+  function toggleCompLote(c: ComprobanteListItem) {
+    setLoteSel((prev) => {
+      const next = { ...prev };
+      if (c.id in next) delete next[c.id];
+      else next[c.id] = String(Number(c.saldo_pendiente ?? 0));
+      return next;
+    });
+  }
+  function setLoteMonto(id: string, v: string) {
+    setLoteSel((prev) => ({ ...prev, [id]: v }));
+  }
+  const loteAllChecked = comprobantes.length > 0 && comprobantes.every((c) => c.id in loteSel);
+  function toggleAllLote() {
+    setLoteSel(() => {
+      if (loteAllChecked) return {};
+      const next: Record<string, string> = {};
+      for (const c of comprobantes) next[c.id] = String(Number(c.saldo_pendiente ?? 0));
+      return next;
+    });
+  }
+  const loteEntries = comprobantes
+    .filter((c) => c.id in loteSel)
+    .map((c) => ({ c, raw: loteSel[c.id] ?? '', monto: parseMontoAR(loteSel[c.id] ?? '') }));
+  const loteTotal = loteEntries.reduce((s, e) => s + (Number.isNaN(e.monto) ? 0 : e.monto), 0);
+  const loteExcede = loteEntries.some(
+    (e) => !Number.isNaN(e.monto) && e.monto > Number(e.c.saldo_pendiente ?? 0) + 0.001,
+  );
+  const loteCadaValido = loteEntries.every(
+    (e) => !Number.isNaN(e.monto) && e.monto > 0 && e.monto <= Number(e.c.saldo_pendiente ?? 0) + 0.001,
+  );
+  const loteValido = loteEntries.length >= 1 && loteCadaValido;
+  const infoNum = Number(pago.monto);
+  const loteDifiereInformado = loteEntries.length > 0 && Math.abs(loteTotal - infoNum) > 0.01;
+
   const puede = useMemo(
-    () => Boolean(compSel && cajaId && catId && montoValido && !bloqueaExcedente && !saving),
-    [compSel, cajaId, catId, montoValido, bloqueaExcedente, saving],
+    () => (modo === 'single'
+      // Gateamos en compSel (no compId): si el comprobante preseleccionado ya no
+      // tiene saldo (no entra en la lista filtrada), compSel es undefined → botón
+      // deshabilitado, en vez de habilitarse con saldoComp=0 (auditoría §6 A#4).
+      ? Boolean(compSel && cajaId && catId && montoValido && !bloqueaExcedente && !saving)
+      : Boolean(cajaId && catId && loteValido && !saving)),
+    [modo, compSel, cajaId, catId, montoValido, bloqueaExcedente, loteValido, saving],
   );
 
   async function confirmar() {
-    if (!puede) return;
+    if (!puede || modo !== 'single') return;
     setSaving(true);
     const res = await conciliarPago({
       pagoId: pago.id,
@@ -274,6 +319,29 @@ function ConciliarModal({
     onDone();
   }
 
+  async function confirmarLote() {
+    if (!puede || modo !== 'lote') return;
+    const items = loteEntries.map((e) => ({ comprobanteId: e.c.id, monto: e.monto }));
+    setSaving(true);
+    const res = await conciliarPagoLote({
+      pagoId: pago.id,
+      cajaId,
+      categoriaId: catId,
+      items,
+      partnerId: partnerId || null,
+      referencia: referencia.trim() || null,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      toast.error('No pudimos conciliar', { description: humanizeError(res.error) });
+      return;
+    }
+    toast.success(
+      `Pago conciliado: ${items.length} comprobante${items.length > 1 ? 's' : ''} por ${money(loteTotal)}. Cliente avisado.`,
+    );
+    onDone();
+  }
+
   return (
     <Modal
       open
@@ -287,13 +355,104 @@ function ConciliarModal({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>
-          <Button onClick={() => void confirmar()} disabled={!puede}>
+          <Button onClick={() => void (modo === 'single' ? confirmar() : confirmarLote())} disabled={!puede}>
             {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-            Registrar la cobranza
+            {modo === 'lote' && loteEntries.length > 1
+              ? `Registrar ${loteEntries.length} cobranzas`
+              : 'Registrar la cobranza'}
           </Button>
         </>
       }
     >
+      {/* DGG-292 (reporte JL #1): elegir entre imputar a 1 comprobante (con excedente)
+          o a VARIOS en una sola operación (una transferencia → grupo de comprobantes). */}
+      {comprobantes.length >= 2 && (
+        <div className="mb-3 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setModo('single')}
+            className={`rounded-md px-3 py-1.5 transition ${modo === 'single' ? 'bg-white text-brand-ink shadow-sm' : 'text-brand-muted hover:text-brand-ink'}`}
+          >
+            Un comprobante
+          </button>
+          <button
+            type="button"
+            onClick={() => setModo('lote')}
+            className={`rounded-md px-3 py-1.5 transition ${modo === 'lote' ? 'bg-white text-brand-cyan shadow-sm' : 'text-brand-muted hover:text-brand-ink'}`}
+          >
+            Varios comprobantes
+          </button>
+        </div>
+      )}
+
+      {modo === 'lote' ? (
+        <Field
+          label="Comprobantes a imputar"
+          required
+          hint="Tildá los comprobantes que cubre esta transferencia. El importe de cada uno arranca en su saldo y podés ajustarlo."
+        >
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <label className="flex cursor-pointer items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-brand-ink">
+              <input type="checkbox" checked={loteAllChecked} onChange={toggleAllLote} className="shrink-0" />
+              Seleccionar todos ({comprobantes.length})
+            </label>
+            <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+              {comprobantes.map((c) => {
+                const checked = c.id in loteSel;
+                const saldo = Number(c.saldo_pendiente ?? 0);
+                const raw = loteSel[c.id] ?? '';
+                const n = parseMontoAR(raw);
+                const supera = checked && !Number.isNaN(n) && n > saldo + 0.001;
+                return (
+                  <div key={c.id} className={`flex items-center gap-2 px-3 py-2 ${checked ? 'bg-brand-cyan-pale/20' : ''}`}>
+                    <input type="checkbox" checked={checked} onChange={() => toggleCompLote(c)} className="shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => toggleCompLote(c)}
+                      className="min-w-0 flex-1 text-left text-xs"
+                    >
+                      <span className="font-mono font-semibold text-brand-ink">
+                        {c.tipo?.toUpperCase() ?? 'COMP'} #{String(c.numero ?? '').padStart(8, '0')}
+                      </span>
+                      <span className="text-brand-muted"> · saldo {money(saldo)}</span>
+                    </button>
+                    {checked && (
+                      <div className="w-28 shrink-0">
+                        <Input
+                          inputMode="decimal"
+                          value={raw}
+                          onChange={(e) => setLoteMonto(c.id, e.target.value)}
+                          className={supera ? 'border-rose-300' : ''}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          {loteExcede && (
+            <p className="mt-1 text-xs text-rose-700">
+              Un importe supera el saldo de su comprobante. Ajustalo: en el lote cada
+              comprobante se imputa hasta su saldo (sin excedente).
+            </p>
+          )}
+          <div className="mt-2 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+            <span className="text-brand-muted">
+              {loteEntries.length} comprobante{loteEntries.length === 1 ? '' : 's'} · informó {money(infoNum)}
+            </span>
+            <span className={`font-display text-sm font-bold tabular ${loteDifiereInformado ? 'text-amber-700' : 'text-brand-ink'}`}>
+              Imputás {money(loteTotal)}
+            </span>
+          </div>
+          {loteDifiereInformado && (
+            <p className="mt-1 text-xs text-amber-700">
+              El total a imputar ({money(loteTotal)}) difiere de lo que informó el cliente
+              ({money(infoNum)}). Registramos exactamente lo que imputes acá.
+            </p>
+          )}
+        </Field>
+      ) : (
       <Field label="Comprobante a imputar" required>
         {/* E-GG-128 (audit §6 #3): al cambiar de comprobante se resetea el opt-in
             de excedente — cada comprobante exige su consentimiento fresco. */}
@@ -312,6 +471,7 @@ function ConciliarModal({
           </p>
         )}
       </Field>
+      )}
 
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Caja / cuenta" required>
@@ -351,6 +511,9 @@ function ConciliarModal({
         />
       </Field>
 
+      {/* DGG-292: el importe único + excedente + preview son del modo "un comprobante".
+          En el lote cada comprobante trae su propio importe (arriba). */}
+      {modo === 'single' && (<>
       <Field label="Importe a conciliar" required className="mt-3">
         <Input
           inputMode="decimal"
@@ -420,6 +583,7 @@ function ConciliarModal({
           </div>
         </div>
       )}
+      </>)}
 
       {partners.length > 0 && (
         <Field
@@ -439,8 +603,9 @@ function ConciliarModal({
       )}
 
       <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-        Al confirmar registramos la cobranza real contra el comprobante (baja el
-        saldo por el importe indicado) y le avisamos al cliente que confirmamos su pago.
+        {modo === 'lote'
+          ? 'Al confirmar imputamos esta transferencia a cada comprobante seleccionado (baja su saldo) con una sola operación, y le avisamos al cliente que confirmamos su pago.'
+          : 'Al confirmar registramos la cobranza real contra el comprobante (baja el saldo por el importe indicado) y le avisamos al cliente que confirmamos su pago.'}
       </p>
     </Modal>
   );

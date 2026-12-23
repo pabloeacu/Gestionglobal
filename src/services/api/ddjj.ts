@@ -149,19 +149,31 @@ export async function descartarBannerDdjj(administracionId: string): Promise<Api
   return ok(undefined);
 }
 
-/** DGG-290 (F1) · ¿la DDJJ del cliente está presentada? La "verdad de servidor" es
- *  tener un acuse VISIBLE (no el cierre administrativo del trámite). Deriva el tenant
- *  del `auth.uid()` server-side (no recibe admin_id). Alimenta el banner "presentada"
- *  del portal y suprime el "estamos gestionando" cuando ya se presentó. */
-export interface DdjjPresentadaCliente {
-  presentada: boolean;
-  tramite_id?: string;
-  presentada_at?: string;
+/** DGG-290 (F1) → DGG-292 (reporte JL #4) · TODAS las DDJJ presentadas del cliente
+ *  (acuse VISIBLE, no el cierre administrativo), cada una con su `periodo`, SIN límite.
+ *  La "verdad de servidor" es tener un acuse visible; el tenant se deriva del
+ *  `auth.uid()` server-side (no recibe admin_id). La página filtra por lengüeta en
+ *  memoria (R19) para que el banner "presentada" apunte a la DDJJ del AÑO que el
+ *  cliente está mirando — antes la RPC singular devolvía "la última" y el banner
+ *  siempre aterrizaba ahí, dejando las otras presentaciones inalcanzables. */
+export interface DdjjPresentadaItem {
+  tramite_id: string;
+  periodo: string | null;
+  presentada_at: string | null;
 }
-export async function fetchDdjjPresentadaCliente(): Promise<ApiResponse<DdjjPresentadaCliente>> {
-  const { data, error } = await supabase.rpc('cliente_ddjj_presentada');
-  if (error) return fail('CLIENTE_DDJJ_PRESENTADA', error.message, error);
-  return ok((data as unknown as DdjjPresentadaCliente) ?? { presentada: false });
+export async function fetchDdjjPresentadasCliente(): Promise<ApiResponse<DdjjPresentadaItem[]>> {
+  const { data, error } = await supabase.rpc('cliente_ddjj_presentadas');
+  if (error) return fail('CLIENTE_DDJJ_PRESENTADAS', error.message, error);
+  return ok((data as unknown as DdjjPresentadaItem[]) ?? []);
+}
+
+/** Mapea el período (año) de una gestión DDJJ a la lengüeta del portal:
+ *  2022–2025 → aplicativo anterior (misgestiones) · 2026+ → aplicativo nuevo (ddjj.gstn.app). */
+export function periodoLenguetaId(periodo: string | null | undefined): DdjjPeriodoId | null {
+  if (!periodo) return null;
+  const y = parseInt(periodo, 10);
+  if (!Number.isFinite(y)) return null;
+  return y >= 2026 ? '2026' : '2022_2025';
 }
 
 /** Revela la contraseña descifrada on-demand (dueño o staff). Auditado server-side. */

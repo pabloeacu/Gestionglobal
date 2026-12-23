@@ -33,8 +33,9 @@ import { getPerfilRegulatorio, type PerfilRegulatorio } from '@/services/api/per
 import { jurNorm, type JurNorm } from '../components/perfil/fichaModel';
 import {
   getCredencialDdjjMeta, revelarCredencialDdjj, descartarBannerDdjj,
-  fetchDdjjPresentadaCliente, DDJJ_PERIODOS, DDJJ_PERIODO_DEFAULT, getDdjjPeriodo, otroDdjjPeriodo,
-  type DdjjPresentadaCliente, type DdjjPeriodoId, type DdjjPeriodo,
+  fetchDdjjPresentadasCliente, periodoLenguetaId,
+  DDJJ_PERIODOS, DDJJ_PERIODO_DEFAULT, getDdjjPeriodo, otroDdjjPeriodo,
+  type DdjjPresentadaItem, type DdjjPeriodoId, type DdjjPeriodo,
   type CredencialMeta,
 } from '@/services/api/ddjj';
 import { fetchClienteTramites, esTramiteDdjj, type ClienteTramite } from '@/services/api/portal-dashboard';
@@ -52,8 +53,9 @@ export function PortalDdjjPage() {
   const [cred, setCred] = useState<CredencialMeta | null>(null);
   const [credError, setCredError] = useState(false);
   const [tramites, setTramites] = useState<ClienteTramite[]>([]);
-  // DGG-290 (F1) · verdad de servidor "presentada" (acuse visible), no el cierre.
-  const [presentadaInfo, setPresentadaInfo] = useState<DdjjPresentadaCliente>({ presentada: false });
+  // DGG-290 (F1) → DGG-292 · verdad de servidor "presentada" (acuse visible), no el cierre.
+  // Universo COMPLETO de presentadas con su período; se filtra por lengüeta en memoria (R19).
+  const [presentadas, setPresentadas] = useState<DdjjPresentadaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // DGG-291 · período de presentación elegido (lengüeta). Gobierna el link del Portal
@@ -68,7 +70,7 @@ export function PortalDdjjPage() {
         getPerfilRegulatorio(adminId),
         getCredencialDdjjMeta(adminId),
         fetchClienteTramites(), // R19: universo completo, se filtra en memoria
-        fetchDdjjPresentadaCliente(),
+        fetchDdjjPresentadasCliente(),
       ]);
       if (!rP.ok) { setError(humanizeError(rP.error)); return; }
       setPerfil(rP.data);
@@ -76,7 +78,7 @@ export function PortalDdjjPage() {
       // meta NO asumimos sin_servicio (no mostramos el CTA comercial a un cliente que sí la tiene).
       if (rC.ok) setCred(rC.data); else setCredError(true);
       if (rT.ok) setTramites(rT.data);
-      if (rPres.ok) setPresentadaInfo(rPres.data);
+      if (rPres.ok) setPresentadas(rPres.data);
     } catch {
       // §6 A#4: cualquier rejection (offline/abort) no debe dejar el Skeleton clavado.
       setError('No pudimos cargar tus datos de DDJJ. Reintentá en un momento.');
@@ -103,15 +105,31 @@ export function PortalDdjjPage() {
   // §6 C#1: espeja el gate server (servicio 'rpac_ddjj' O categoría 'dj').
   // DGG-246: criterio unificado en `esTramiteDdjj` (fuente única, R14/R15).
   // DGG-290 (F1) · "presentada" = verdad de servidor (acuse visible), vía RPC.
-  const presentada = presentadaInfo.presentada;
-  const presentadaTramiteId = presentadaInfo.tramite_id ?? null;
-  // Un trámite 'dj' abierto cuenta como "en curso" SÓLO si no es el ya-presentado:
+  // DGG-292 · universo completo de presentadas; `estado` usa el global, el banner el
+  // subconjunto de la lengüeta activa (coherencia aviso↔display §6-e).
+  const presentadaGlobal = presentadas.length > 0;
+  const presentadaTramiteIds = useMemo(
+    () => new Set(presentadas.map((p) => p.tramite_id)),
+    [presentadas],
+  );
+  // DGG-292 · sólo las presentadas del AÑO que el cliente está mirando (lengüeta).
+  // Robustez §6-a: una presentada con período NULL/no-parseable no mapea a ninguna
+  // lengüeta; la tratamos como de la lengüeta activa para que el acuse NUNCA desaparezca
+  // (preserva el "siempre visible" del banner viejo para datos legacy sin backfill).
+  const presentadasDelPeriodo = useMemo(
+    () => presentadas.filter((p) => {
+      const l = periodoLenguetaId(p.periodo);
+      return l === null || l === periodoId;
+    }),
+    [presentadas, periodoId],
+  );
+  // Un trámite 'dj' abierto cuenta como "en curso" SÓLO si no es uno ya-presentado:
   // un trámite comunicado pero aún abierto (TRM-00343) no debe decir "estamos gestionando".
   const tramiteDjAbierto = useMemo(
     () => tramites.some(
-      (t) => esTramiteDdjj(t) && ESTADOS_ABIERTOS.includes(t.estado) && t.id !== presentadaTramiteId,
+      (t) => esTramiteDdjj(t) && ESTADOS_ABIERTOS.includes(t.estado) && !presentadaTramiteIds.has(t.id),
     ),
-    [tramites, presentadaTramiteId],
+    [tramites, presentadaTramiteIds],
   );
   // Precedencia: credenciales (launcher) > en curso (hay una nueva en gestión) >
   // presentada (ya hay acuse) > sin servicio (CTA comercial). Así una DDJJ ya
@@ -120,7 +138,7 @@ export function PortalDdjjPage() {
     ? 'asignada'
     : credPendiente || tramiteDjAbierto
       ? 'en_curso'
-      : presentada
+      : presentadaGlobal
         ? 'presentada'
         : 'sin_servicio';
 
@@ -156,9 +174,13 @@ export function PortalDdjjPage() {
       ) : (
         <>
           {/* DGG-290 · BANNER "PRESENTADA" — gateado por verdad de servidor (acuse
-              visible), no por cierre del trámite. Enlaza a la gestión (descarga del acuse). */}
-          {aplica && presentada && presentadaTramiteId && (
-            <PresentadaBanner tramiteId={presentadaTramiteId} />
+              visible), no por cierre del trámite. Enlaza a la gestión (descarga del acuse).
+              DGG-292 (reporte JL #4): período-aware → muestra SÓLO las presentadas del año
+              de la lengüeta activa y linkea al acuse correcto (antes iba siempre a la última).
+              §6-robustez: PBA-only (`gestoriaDisponible`) — GG sólo hace la gestoría DDJJ de
+              Provincia; un acuse de gestoría nunca aplica a CABA. */}
+          {gestoriaDisponible && presentadasDelPeriodo.length > 0 && (
+            <PresentadaBanner items={presentadasDelPeriodo} periodo={getDdjjPeriodo(periodoId)} />
           )}
 
           {/* BANNER DE VENCIMIENTO (PBA/CABA, cuando hay fecha) */}
@@ -172,6 +194,15 @@ export function PortalDdjjPage() {
             <>
               {/* DGG-291 · lengüeta de período: gobierna el Portal y el instructivo de abajo. */}
               <SwitchPeriodoDdjj value={periodoId} onChange={setPeriodoId} />
+              {/* DGG-292 · pista (§6-C#2): si en la lengüeta activa no hay acuse pero sí en
+                  otro año, avisamos que está en la otra solapa (caso Lopreiato: 4 DDJJ
+                  2022–2025 entrando por default a la solapa 2026, que queda "vacía"). */}
+              {presentadasDelPeriodo.length === 0 && presentadas.length > 0 && (
+                <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                  <Check size={13} className="text-brand-teal" />
+                  Tus declaraciones juradas presentadas de otros años están en la otra solapa de arriba.
+                </p>
+              )}
               {credError ? (
                 <CredErrorCard onRetry={() => void load()} />
               ) : estado === 'asignada' && adminId ? (
@@ -203,17 +234,45 @@ export function PortalDdjjPage() {
   );
 }
 
-// ───────────────────────── Banner "presentada" (DGG-290) ─────────────────────────
-function PresentadaBanner({ tramiteId }: { tramiteId: string }) {
+// ───────────────────────── Banner "presentada" (DGG-290 · DGG-292) ─────────────────────────
+// Período-aware: recibe las presentadas de la lengüeta activa. Con una → link directo al
+// acuse de ESE año; con varias (típico 2022–2025) → copy plural + link a "Mis gestiones",
+// donde cada tarjeta muestra su período (DGG-292) para descargar el acuse que corresponda.
+function PresentadaBanner({ items, periodo }: { items: DdjjPresentadaItem[]; periodo: DdjjPeriodo }) {
+  const anios = (items.map((i) => i.periodo).filter(Boolean) as string[]).sort();
+  const aniosLabel = anios.length > 0 ? anios.join(' · ') : periodo.anios;
+
+  if (items.length > 1) {
+    return (
+      <PremiumBanner
+        tone="logro"
+        ariaLabel="Tus declaraciones juradas fueron presentadas"
+        icon={<Check size={20} />}
+        kicker="Presentadas"
+        title="Tus declaraciones juradas fueron presentadas"
+        actions={
+          <Link to="/portal/gestiones" className={premiumCtaClass('logro')}>
+            <FileText size={14} /> Ver mis presentaciones y descargar los acuses
+          </Link>
+        }
+      >
+        Presentamos ante el RPAC tus declaraciones de {aniosLabel}. En “Mis gestiones” vas a
+        encontrar cada año con su acuse para descargar cuando lo necesites.
+      </PremiumBanner>
+    );
+  }
+
+  const only = items[0];
+  const anio = only?.periodo ?? null;
   return (
     <PremiumBanner
       tone="logro"
       ariaLabel="Tu declaración jurada fue presentada"
       icon={<Check size={20} />}
       kicker="Presentada"
-      title="Tu declaración jurada fue presentada"
+      title={anio ? `Tu declaración jurada ${anio} fue presentada` : 'Tu declaración jurada fue presentada'}
       actions={
-        <Link to={`/portal/gestiones/${tramiteId}`} className={premiumCtaClass('logro')}>
+        <Link to={`/portal/gestiones/${only?.tramite_id ?? ''}`} className={premiumCtaClass('logro')}>
           <FileText size={14} /> Ver mi presentación y descargar el acuse
         </Link>
       }

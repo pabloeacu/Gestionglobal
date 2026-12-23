@@ -317,19 +317,33 @@ export async function generateComprobantePdf({
   y += 7;
 
   // Encabezado de columnas dinámico según discriminación de IVA
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(...MUTED);
   const colCantX  = pageW - margin - (discriminaIva ? 84 : 60);
   const colPrecioX = pageW - margin - (discriminaIva ? 58 : 32);
   const colIvaX    = pageW - margin - 32;
   const colImpX    = pageW - margin;
-  doc.text('CONCEPTO', margin + 4, y, { charSpace: 0.4 });
-  doc.text('CANT.', colCantX, y, { align: 'right', charSpace: 0.4 });
-  doc.text(discriminaIva ? 'P. UNIT.' : 'PRECIO', colPrecioX, y, { align: 'right', charSpace: 0.4 });
-  if (discriminaIva) doc.text('IVA', colIvaX, y, { align: 'right', charSpace: 0.4 });
-  doc.text('IMPORTE', colImpX, y, { align: 'right', charSpace: 0.4 });
-  y += 5;
+  // E-GG-362 (reporte JL) · la columna CONCEPTO termina con un colchón ANTES de
+  // la columna CANT. para que una descripción larga NUNCA pise Precio/Importe —
+  // ni en pantalla ni en el render del PDF (antes `doc.text` dibujaba la
+  // descripción en una sola recta sin ancho y cruzaba por encima de los números).
+  const descMaxW = colCantX - (margin + 4) - 16;
+
+  const drawDetalleCols = (yy: number): number => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...MUTED);
+    doc.text('CONCEPTO', margin + 4, yy, { charSpace: 0.4 });
+    doc.text('CANT.', colCantX, yy, { align: 'right', charSpace: 0.4 });
+    doc.text(discriminaIva ? 'P. UNIT.' : 'PRECIO', colPrecioX, yy, { align: 'right', charSpace: 0.4 });
+    if (discriminaIva) doc.text('IVA', colIvaX, yy, { align: 'right', charSpace: 0.4 });
+    doc.text('IMPORTE', colImpX, yy, { align: 'right', charSpace: 0.4 });
+    return yy + 5;
+  };
+  y = drawDetalleCols(y);
+
+  // Límite inferior de los ítems: reservamos lugar para TOTALES (~52mm) + footer
+  // (38mm). Si una fila no entra, se agrega página (break determinístico, sin
+  // cortar una ficha a la mitad) — hace robusto el caso de varios renglones largos.
+  const itemsLimitY = pageH - 38 - 52;
 
   items.forEach((it) => {
     const subParts: string[] = [];
@@ -341,26 +355,46 @@ export async function generateComprobantePdf({
     // ruido y confunde → no se muestra.
     // (En facturas A/B que discriminan IVA el IVA va en su columna, no como sub-nota.)
 
-    const cardH = subParts.length > 0 ? 14 : 10;
+    // (1) WRAP REAL de la descripción dentro de su columna (impide el solape).
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10.5);
+    const descLines = doc.splitTextToSize(sanitize(it.descripcion), descMaxW);
+    const descBlockH = doc.getTextDimensions(descLines).h;
+
+    // (2) la fila CRECE según las líneas; nunca menos que el alto base.
+    const subH = subParts.length > 0 ? 4 : 0;
+    const cardH = Math.max(10, descBlockH + subH + 3);
+
+    // (3) page-break determinístico si la fila no entra antes de los totales.
+    if (y + cardH > itemsLimitY) {
+      doc.addPage();
+      drawWatermarkTriangles(doc, pageW, pageH);
+      y = margin + 4;
+      y = drawDetalleCols(y);
+    }
 
     drawSideAccentCard(doc, margin, y, innerW, cardH, true);
 
-    // Descripción
+    // Descripción (multilínea, acotada a descMaxW)
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10.5);
     doc.setTextColor(...INK);
-    doc.text(sanitize(it.descripcion), margin + 4, y + 6.5);
+    doc.text(descLines, margin + 4, y + 5.5);
 
     if (subParts.length > 0) {
       doc.setFontSize(7);
       doc.setTextColor(...MUTED);
-      doc.text(subParts.join(' · '), margin + 4, y + 11);
+      doc.text(subParts.join(' · '), margin + 4, y + descBlockH + 4.5);
     }
+
+    // Números: centrados verticalmente respecto del alto REAL de la fila
+    // (antes iban a un `y + 6.5` fijo que quedaba descolgado si la fila crecía).
+    const numY = y + cardH / 2 + 1.4;
 
     // Cantidad
     doc.setFontSize(10);
     doc.setTextColor(...INK);
-    doc.text(formatNum(Number(it.cantidad)), colCantX, y + 6.5, { align: 'right' });
+    doc.text(formatNum(Number(it.cantidad)), colCantX, numY, { align: 'right' });
 
     // Precio (neto si discrimina, final si no)
     const precio = Number(it.precio_unitario);
@@ -368,25 +402,36 @@ export async function generateComprobantePdf({
     const ivaItem = Number(it.iva);
     if (discriminaIva) {
       // p_unitario en jspdf representa el neto, IVA discriminado, importe = subtotal + iva
-      doc.text(formatMoney(precio), colPrecioX, y + 6.5, { align: 'right' });
-      doc.text(formatMoney(ivaItem), colIvaX, y + 6.5, { align: 'right' });
+      doc.text(formatMoney(precio), colPrecioX, numY, { align: 'right' });
+      doc.text(formatMoney(ivaItem), colIvaX, numY, { align: 'right' });
     } else {
       // Mostrar precio FINAL (con IVA incluido) en P. UNIT y el mismo en IMPORTE × cantidad
       const precioFinalUnit = (subtotalNeto + ivaItem) / Math.max(1, Number(it.cantidad));
-      doc.text(formatMoney(precioFinalUnit), colPrecioX, y + 6.5, { align: 'right' });
+      doc.text(formatMoney(precioFinalUnit), colPrecioX, numY, { align: 'right' });
     }
 
     // Importe total de la línea
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(...INK);
-    doc.text(formatMoney(Number(it.total)), colImpX, y + 6.5, { align: 'right' });
+    doc.text(formatMoney(Number(it.total)), colImpX, numY, { align: 'right' });
     doc.setFont('helvetica', 'normal');
 
     y += cardH + 3;
   });
 
   y += 6;
+
+  // §6/E-GG-362 · salto de página si el bloque de TOTALES no entra antes del footer.
+  // Raro (sólo comprobantes A/B con IVA discriminado Y una página llena de ítems; los X
+  // —el 100% hoy— no discriminan IVA ni llenan la página), pero evita que la tarjeta
+  // TOTAL se superponga al pie. Cota conservadora: divisor(7)+hasta 4 subfilas(24)+2+card(22)+4.
+  const totalesBlockH = 7 + (discriminaIva ? 4 : 0) * 6 + 2 + 22 + 4;
+  if (y + totalesBlockH > pageH - 38) {
+    doc.addPage();
+    drawWatermarkTriangles(doc, pageW, pageH);
+    y = margin + 4;
+  }
 
   // ============================================================
   // 6. TOTALES — bloque a la derecha

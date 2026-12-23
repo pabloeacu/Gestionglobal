@@ -197,6 +197,9 @@ export interface ClienteTramite {
   servicio_id: string | null;
   /** DGG-243 F3 · código del servicio (p. ej. 'rpac_ddjj') para espejar el gate DDJJ. */
   servicio_codigo: string | null;
+  /** DGG-292 · período/año de la gestión (p. ej. '2023') — se muestra en DDJJ para que
+   *  el cliente distinga una DDJJ de otra (reporte JL: dos DDJJ idénticas sin año). */
+  periodo: string | null;
   created_at: string;
 }
 
