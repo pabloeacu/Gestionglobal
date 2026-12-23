@@ -50,7 +50,7 @@ export function CredencialesDdjjCard({ administracionId }: { administracionId: s
       setMeta(
         r.ok
           ? r.data
-          : { existe: false, usuario: null, tienePassword: false, estado: null, updatedAt: null, pendiente: false, bannerPendiente: false },
+          : { existe: false, usuario: null, tienePassword: false, estado: null, updatedAt: null, pendiente: false, bannerPendiente: false, origen: null },
       );
     });
   }, [administracionId]);
@@ -117,6 +117,13 @@ export function CredencialesDdjjCard({ administracionId }: { administracionId: s
             Portal DDJJ
           </p>
           <span className="text-[11px] text-brand-muted">misgestiones.com.ar</span>
+          {/* DGG-293 · trazabilidad: quién cargó la credencial vigente. El cliente
+              puede auto-cargarla desde su portal; este badge lo deja a la vista. */}
+          {!cargando && tieneDatos && meta?.origen === 'cliente_portal' && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-brand-cyan-pale/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-teal">
+              <KeyRound size={10} /> Cargada por el cliente
+            </span>
+          )}
         </div>
         {!cargando && tieneDatos && (
           <div className="flex items-center gap-1">

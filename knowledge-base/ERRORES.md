@@ -8643,3 +8643,66 @@ un dato sigue siendo la red que caza estos huecos.
 - **Fecha / módulo:** 2026-12-23 · DGG-292 · migs 0809·0810·0811 · `generateComprobantePdf.ts` ·
   `PagosInformadosPage.tsx` · `pagosReportados.ts` · `PortalDdjjPage.tsx` · `ddjj.ts` ·
   `portal-dashboard.ts` · `PortalGestionesPage.tsx` · `TramitesListPage.tsx` · `TramitesKanbanPage.tsx`.
+
+---
+
+## DGG-293 · Portal DDJJ — auto-carga de credenciales por el cliente + cierre §6 de `origen`
+
+Feature (pedido Pablo, caso Lopreiato): un cliente PBA sin credenciales del Portal de DDJJ veía,
+al cambiar de solapa, un área vacía/confusa. Solución: cuadro premium con 2 caminos — (A) completar
+el formulario de DDJJ (precargado por ser cliente), (B) **auto-cargar** usuario+contraseña él mismo
+en un modal → RPC owner-gated `credencial_reg_autocargar` → misma tabla única cifrada → el launcher
+aparece al instante. Sin auto-aviso (la RPC sella `aviso_lista_enviado_at` + `aviso_banner_visto_at`
+→ el trigger DGG-253 no dispara mail/push/campanita ni banner). Columna `origen` para trazabilidad
+("Cargada por el cliente"). Migs **0812** (columna + autocargar + meta devuelve origen) y **0813**
+(cierre §6). Doble auditoría §6 = 3 agentes REVISAR + EJERCITAR e2e (BEGIN/INSERT/verificar/ROLLBACK):
+núcleo sólido (tenancy R12 fail-closed verificado — cliente no puede cargar otra administración, 42501;
+supresión de aviso a prueba de adversario; R16/R17 limpios; Opción A precarga real). Los 4 hallazgos
+fueron todos **menores** (0 filas afectadas hoy) y se saldaron in-chunk salvo E-GG-369 (benigno,
+documentado). E2E 0813 verificado: seed cliente_portal → set no-op conserva · set c/dato→gerencia ·
+moderar→gestoria · borrar→origen+usuario NULL.
+
+### E-GG-366 · `credencial_reg_moderar` publicaba una credencial SIN setear `origen` (fan-out §6-a)
+- **Caso (Agente B):** al introducir `origen` (DGG-293), la rama `publicar` de la moderación de
+  gestoría no lo seteaba → (a) una credencial publicada por gestoría quedaba `origen=NULL`
+  (se confundía con histórico pre-DGG-293); (b) peor: si el cliente había auto-cargado
+  (`origen='cliente_portal'`) y gerencia publicaba una propuesta encima, el badge "Cargada por el
+  cliente" seguía mintiendo.
+- **Causa raíz:** productor nuevo de `origen` incompleto — se seteó en `set` y `autocargar` pero se
+  olvidó el tercer escritor de credencial vigente (`moderar`). Exactamente el hueco que §6-a (enumerar
+  TODOS los escritores/lectores de un dato nuevo) existe para cazar.
+- **Fix:** (mig 0813) la rama `publicar` de `credencial_reg_moderar` setea `origen='gestoria'`. R16 OK
+  (misma firma 5 args, in-place).
+
+### E-GG-367 · `credencial_reg_set` pisaba `origen→'gerencia'` en un guardado SIN cambios
+- **Caso (Agente A):** gerencia abre el modal de editar sobre una credencial que cargó el cliente y
+  guarda sin tocar nada → el `ON CONFLICT` seteaba `origen='gerencia'` incondicional (aunque COALESCE
+  conservaba usuario/password) → el badge "Cargada por el cliente" desaparecía sin que nadie hubiera
+  recargado nada.
+- **Fix:** (mig 0813) `origen='gerencia'` sólo si el `EXCLUDED` trae usuario o password nuevo
+  (`NULLIF(btrim(EXCLUDED.usuario),'') IS NOT NULL OR EXCLUDED.password_cifrada IS NOT NULL`); si no,
+  conserva `c.origen`. E2E: set '' '' sobre fila cliente_portal → origen=cliente_portal (preservado).
+
+### E-GG-368 · `borrar` dejaba `origen` stale + fila borrada mostraba launcher vacío (no el box)
+- **Caso (Agentes B#2 + C#10):** (B2) `credencial_reg_borrar` nulaba usuario+password pero dejaba
+  `origen` fantasma. (C#10) tras un borrado la fila queda `estado='publicado'` con usuario+password
+  NULL → `credencial_reg_meta.existe=true` → el portal mostraba el `LauncherCredenciales` VACÍO
+  ("Te la asignamos en breve") en vez del nuevo cuadro de auto-carga → el cliente sin camino para
+  recargar.
+- **Fix:** (mig 0813) `borrar` también setea `origen=NULL`. Frontend `PortalDdjjPage`:
+  `credAsignada = existe && (usuario || tienePassword)` (espeja el `tieneDatos` de la ficha de
+  gerencia) → tras un borrado el cliente ve el cuadro de auto-carga, no un launcher hueco.
+
+### E-GG-369 · `prop_*` puede quedar colgado si un cliente auto-carga con propuesta de gestoría pendiente
+- **Caso (Agente C#9):** `credencial_reg_autocargar` no limpia `prop_*` al publicar. Si existiera una
+  propuesta de gestoría pendiente (`prop_at` set) y el cliente auto-cargara igual, la propuesta
+  quedaría en la cola de moderación y gerencia podría "publicar" pisando la auto-carga.
+- **Estado: DOCUMENTADO / aceptado (benigno).** La UI oculta el cuadro de auto-carga siempre que hay
+  propuesta pendiente (`meta.pendiente=true` → estado `en_curso`), así que es **inalcanzable por UI**
+  (sólo por RPC directo). Patrón heredado: `credencial_reg_set` tampoco limpia `prop_*`. 0 filas hoy.
+  No se cambió la semántica de moderación unilateralmente (mantener la propuesta de gestoría visible
+  para que gerencia la revise es defendible); si en el futuro molesta, el fix es que `autocargar`/`set`
+  limpien `prop_*` al publicar, o excluir de la cola cuando `updated_at > prop_at`.
+- **Fecha / módulo:** 2026-12-23 · DGG-293 · migs 0812·0813 · `credencial_reg_autocargar` ·
+  `credencial_reg_set/moderar/borrar/meta` · `AccesoDdjjSinCredenciales.tsx` · `PortalDdjjPage.tsx` ·
+  `ddjj.ts` · `CredencialesDdjjCard.tsx`.

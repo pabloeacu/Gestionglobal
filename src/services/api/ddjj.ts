@@ -97,6 +97,9 @@ export interface CredencialMeta {
   /** DGG-253 · mostrar el banner del dashboard "credenciales DDJJ cargadas": está
    *  publicada con usuario+password y el cliente todavía no lo cerró (X ni primer ingreso). */
   bannerPendiente: boolean;
+  /** DGG-293 · quién cargó la credencial vigente — para el badge de la ficha de gerencia
+   *  ("cargada por el cliente"). gerencia | gestoria | cliente_portal | carga_masiva | null. */
+  origen: string | null;
 }
 
 /** Carga/edición directa por GERENCIA (staff). Deja la credencial 'publicado'.
@@ -126,7 +129,7 @@ export async function getCredencialDdjjMeta(administracionId: string): Promise<A
   const r = (data ?? {}) as {
     existe?: boolean; usuario?: string | null; tiene_password?: boolean;
     estado?: string | null; updated_at?: string | null; pendiente?: boolean;
-    banner_pendiente?: boolean;
+    banner_pendiente?: boolean; origen?: string | null;
   };
   return ok({
     existe: !!r.existe,
@@ -136,7 +139,27 @@ export async function getCredencialDdjjMeta(administracionId: string): Promise<A
     updatedAt: r.updated_at ?? null,
     pendiente: !!r.pendiente,
     bannerPendiente: !!r.banner_pendiente,
+    origen: r.origen ?? null,
   });
+}
+
+/** DGG-293 · AUTO-CARGA de credenciales del Portal de DDJJ por el PROPIO CLIENTE (dueño),
+ *  desde /portal/ddjj. Escribe en la MISMA tabla única (credenciales_regulatorias) que ve
+ *  el launcher, la ficha de gerencia y el banner — vía RPC owner-gated (R12). Publica directo
+ *  y sella los avisos (el cliente no se auto-avisa). Gemela de setCredencialDdjj pero sin
+ *  gate de staff: la RPC exige que sea su propia administración. Ambos campos obligatorios. */
+export async function autocargarCredencialDdjj(input: {
+  administracionId: string;
+  usuario: string;
+  password: string;
+}): Promise<ApiResponse<void>> {
+  const { error } = await supabase.rpc('credencial_reg_autocargar', {
+    p_administracion_id: input.administracionId,
+    p_usuario: input.usuario,
+    p_password: input.password,
+  });
+  if (error) return fail('CREDENCIAL_DDJJ_AUTOCARGAR', error.message, error);
+  return ok(undefined);
 }
 
 /** DGG-253 · Cierra el banner "credenciales DDJJ cargadas" (X del banner o primer

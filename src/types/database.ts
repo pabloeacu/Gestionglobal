@@ -2262,6 +2262,7 @@ export type Database = {
           key_version: number
           moderada_at: string | null
           moderada_por: string | null
+          origen: string | null
           password_cifrada: string | null
           plataforma: string
           prop_at: string | null
@@ -2283,6 +2284,7 @@ export type Database = {
           key_version?: number
           moderada_at?: string | null
           moderada_por?: string | null
+          origen?: string | null
           password_cifrada?: string | null
           plataforma: string
           prop_at?: string | null
@@ -2303,6 +2305,7 @@ export type Database = {
           key_version?: number
           moderada_at?: string | null
           moderada_por?: string | null
+          origen?: string | null
           password_cifrada?: string | null
           plataforma?: string
           prop_at?: string | null
@@ -10920,6 +10923,14 @@ export type Database = {
       }
       credencial_ddjj_banner_descartar: {
         Args: { p_administracion_id: string }
+        Returns: undefined
+      }
+      credencial_reg_autocargar: {
+        Args: {
+          p_administracion_id: string
+          p_password: string
+          p_usuario: string
+        }
         Returns: undefined
       }
       credencial_reg_borrar: {

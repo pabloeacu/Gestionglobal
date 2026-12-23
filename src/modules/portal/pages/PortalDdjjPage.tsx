@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShieldCheck, KeyRound, FileText, ExternalLink, Eye, EyeOff, Copy, Check,
-  CalendarClock, ArrowRight, Info, Loader2, Sparkles, Clock, Lock,
+  CalendarClock, ArrowRight, Info, Loader2, Clock, Lock,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button, Skeleton, useConfirm } from '@/components/common';
@@ -40,6 +40,7 @@ import {
 } from '@/services/api/ddjj';
 import { fetchClienteTramites, esTramiteDdjj, type ClienteTramite } from '@/services/api/portal-dashboard';
 import { PremiumBanner, premiumCtaClass, type BannerTone } from '@/modules/portal/components/premiumBanner';
+import { AccesoDdjjSinCredenciales } from '@/modules/portal/components/AccesoDdjjSinCredenciales';
 
 const ESTADOS_ABIERTOS = ['abierto', 'en_progreso', 'esperando_cliente'];
 
@@ -97,7 +98,11 @@ export function PortalDdjjPage() {
   const gestoriaDisponible = jur === 'pba';
   const venc = perfil?.proxima_ddjj ?? null;
 
-  const credAsignada = cred?.existe === true;
+  // §6 (auditoría C#10): "asignada" = hay credencial USABLE, no sólo que la fila exista.
+  // Tras un borrado de gerencia la fila queda estado='publicado' con usuario+password NULL
+  // (meta.existe=true); sin este check el cliente vería un launcher vacío en vez del cuadro
+  // de auto-carga. Espeja el `tieneDatos` de la ficha de gerencia (CredencialesDdjjCard).
+  const credAsignada = cred?.existe === true && !!(cred?.usuario || cred?.tienePassword);
   // §6 A#2/C#2: una propuesta de gestoría pendiente (que el cliente NO puede ver por
   // seguridad) marca "en curso" vía el flag `pendiente` del meta, sin exponer el secreto;
   // también cuenta un trámite 'dj' abierto. Así nunca mostramos el CTA comercial si ya hay gestión.
@@ -214,12 +219,17 @@ export function PortalDdjjPage() {
                 />
               ) : estado === 'en_curso' ? (
                 <EnCurso credPendiente={credPendiente} />
-              ) : estado === 'presentada' ? (
-                /* DGG-290: ya presentada → el PresentadaBanner de arriba lo comunica;
-                   acá sólo el instructivo. No mostramos el CTA comercial. */
-                null
               ) : (
-                <SinServicio />
+                /* DGG-293 · sin credenciales (ya sea 'presentada' sin acceso cargado —
+                   caso Lopreiato, antes un vacío confuso — o 'sin_servicio'): cuadro
+                   premium con DOS caminos (completá el formulario / cargá tus credenciales).
+                   `yaCliente` adapta el copy si ya tiene DDJJ presentadas. */
+                <AccesoDdjjSinCredenciales
+                  adminId={adminId}
+                  periodo={getDdjjPeriodo(periodoId)}
+                  yaCliente={estado === 'presentada'}
+                  onCargada={() => void load()}
+                />
               )}
               <InstructivoCard periodo={getDdjjPeriodo(periodoId)} />
             </>
@@ -603,36 +613,6 @@ function EnCurso({ credPendiente }: { credPendiente: boolean }) {
       <Link to="/portal/gestiones" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-brand-cyan hover:underline">
         Ver el estado de tu gestión <ArrowRight size={14} />
       </Link>
-    </section>
-  );
-}
-
-// ───────────────────────── Estado: sin servicio (entrada comercial) ─────────────────────────
-function SinServicio() {
-  return (
-    <section className="relative overflow-hidden rounded-2xl border-2 border-brand-cyan/30 bg-gradient-to-br from-white via-white to-brand-cyan-pale/40 p-5 shadow-sm">
-      <TrianglesAccent position="top-right" size={110} tone="cyan" density="soft" className="opacity-20" />
-      <div className="relative">
-        <p className="kicker inline-flex items-center gap-1.5 text-brand-teal"><Sparkles size={13} /> Un peso menos</p>
-        <h2 className="mt-1 font-display text-xl font-bold text-brand-ink">Dejanos tu DDJJ a nosotros</h2>
-        <p className="mt-2 text-sm text-brand-ink/85">
-          La Declaración Jurada anual lleva tiempo: muchos pasos por cada consorcio, documentación, cargas sociales,
-          seguros, proveedores y juicios. En Gestión Global <strong>la hacemos por vos</strong> y te acompañamos hasta presentarla.
-        </p>
-        <ul className="mt-3 space-y-1.5 text-sm text-brand-ink/85">
-          <li className="flex items-start gap-2"><Check size={15} className="mt-0.5 shrink-0 text-brand-cyan" /> Acceso al Portal de DDJJ con credenciales listas.</li>
-          <li className="flex items-start gap-2"><Check size={15} className="mt-0.5 shrink-0 text-brand-cyan" /> Carga acompañada y revisión paso a paso.</li>
-          <li className="flex items-start gap-2"><Check size={15} className="mt-0.5 shrink-0 text-brand-cyan" /> Avisos antes del vencimiento para no llegar tarde.</li>
-        </ul>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a href="/formulario/ddjj-anual?origen=portal" target="_blank" rel="noopener noreferrer">
-            <Button variant="primary"><ArrowRight size={15} /> Quiero el servicio de DDJJ</Button>
-          </a>
-          <Link to="/portal/nuevo">
-            <Button variant="secondary">Ver todos los servicios</Button>
-          </Link>
-        </div>
-      </div>
     </section>
   );
 }

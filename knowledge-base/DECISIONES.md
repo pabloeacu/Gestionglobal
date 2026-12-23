@@ -10275,3 +10275,45 @@ fallback período-NULL + gate PBA + pista solapa vacía (PortalDdjjPage), salto 
 (PDF). Smokes R16 (0 overloads, singular `cliente_ddjj_presentada` dropeada) / R18 (lote real
 imputa+reversa; dedup RAISE; Lopreiato 4 períodos) OK. Build limpio + types sin diff. Ver
 E-GG-362…365.
+
+---
+
+## DGG-293 · Portal DDJJ — auto-carga de credenciales por el propio cliente (2026-12-23)
+
+**Contexto (Pablo, caso Lopreiato):** un cliente PBA sin credenciales del Portal de DDJJ veía, al
+cambiar de solapa, un área vacía/confusa. Darle los botones de acceso directo tampoco sirve: el Portal
+de DDJJ es un prestador EXTERNO con credenciales DISTINTAS de las de Gestión Global; ante un login
+podría repetir las de GG y recibir error.
+
+**Decisiones:**
+1. **Cuadro con DOS caminos (no botones de acceso crudos):** (A) "todavía no las tenés" → formulario de
+   DDJJ del portal (`/formulario/ddjj-anual?origen=portal`, precargado por ser cliente); (B) "ya las
+   tenés" → modal donde el PROPIO cliente carga usuario+contraseña. El cuadro reemplaza tanto el vacío
+   del estado `presentada`-sin-credencial (caso Lopreiato) como el pitch comercial `sin_servicio`; el
+   copy adapta con `yaCliente` (ya tiene DDJJ presentadas vs. lead nuevo).
+2. **Una sola tabla, impacta en todos lados (ya existía):** la auto-carga escribe en
+   `credenciales_regulatorias` (store único cifrado) vía **RPC owner-gated nueva**
+   `credencial_reg_autocargar` — gemela de `credencial_reg_set` pero sin gate de staff: R12 exige que
+   sea su PROPIA administración (`assert_administracion_access` + defensa `current_administracion_id()
+   IS DISTINCT FROM`, fail-closed). Publica directo (`estado='publicado'`) → el launcher aparece al
+   instante vía re-fetch (`onCargada→load`).
+3. **El cliente no se auto-avisa:** cuando GERENCIA carga, dispara el circuito DGG-253
+   (mail+push+campanita+banner). Cuando lo carga el propio cliente, la RPC **sella**
+   `aviso_lista_enviado_at` + `aviso_banner_visto_at = now()` → el `WHEN` del trigger 0693 queda false
+   → sin aviso espurio ni banner (coherencia aviso↔display §6-e).
+4. **Ecosistema, no "otro lado":** el cuadro y el modal aclaran, con estilo y sutileza, que el acceso
+   al Portal de DDJJ **no es** el de Gestión Global (nombrando el host), enmarcado como una pieza más
+   del mismo ecosistema.
+5. **`origen` como fuente única de trazabilidad en TODO el fan-out de escritores:** columna aditiva
+   (`gerencia|gestoria|cliente_portal|carga_masiva|NULL`) seteada por `set` (sólo si aporta dato),
+   `autocargar` (`cliente_portal`) y `moderar` (`gestoria`), limpiada por `borrar`. La ficha de
+   gerencia muestra el badge "Cargada por el cliente". Forward-only (80 filas previas = NULL, sin
+   backfill, por diseño).
+
+**Cierre §6 (ineludible):** doble auditoría = 3 agentes REVISAR (A persistencia+UI · B naming+
+seguridad+fan-out · C avisos+triggers+integraciones) + EJERCITAR e2e BEGIN/ROLLBACK. 0 críticos;
+tenancy R12 fail-closed verificado (cliente no puede cargar otra administración, 42501), supresión de
+aviso a prueba de adversario, R16 (0 overloads) / R17 (0 violaciones) limpios, Opción A precarga real.
+Hallazgos menores saldados in-chunk (E-GG-366 moderar sin origen · E-GG-367 set pisaba origen en
+guardado vacío · E-GG-368 borrar stale + launcher vacío tras borrado) + 1 documentado benigno
+(E-GG-369 prop_* colgado, UI-unreachable). Migs 0812+0813; build limpio + types regen.
