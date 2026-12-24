@@ -59,3 +59,15 @@ rompen el orden mental y son peligro latente.
 Al 2026-12-07: E-GG-324 (columna "Último envío" del CSV de suscriptores LexPH) lo
 cierra LexPH (rama kilby; mig `0762_lexph_ultimo_envio_newsletter` aplicada en
 prod; falta deploy + prueba en vivo).
+
+## 2026-12-24 — campaña saludo Navidad + sync de 173 (generalista)
+La generalista disparó un envío de **única vez** (tarjeta de Navidad, slug
+`lexph-newsletter-navidad-2026`, **11.973** mails) por el carril SES, **prioridad 7**,
+drena hoy+mañana. El goteo federal/captación queda **postergado detrás** y se
+**retoma solo** al liberar cupo (nada que reactivar a mano).
+Además sincronicé **173 suscriptores `confirmado`-pero-suprimidos → `estado='baja'`**
+(ya estaban en `email_suppression`; alinea el invariante "la baja repercute en todos
+lados"). El trigger `lexph_suscriptor_confirmado_trg` NO se dispara en baja (guard
+`estado='confirmado'`), así que no se mandó ninguna notificación. **No toqué el
+`cap_override` (sigue 7000, fijado para este envío con OK de Pablo) ni lógica
+editorial de LexPH.**
