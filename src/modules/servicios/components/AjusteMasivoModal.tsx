@@ -96,8 +96,11 @@ export function AjusteMasivoModal({
     >
       <form id="ajuste-form" onSubmit={onSubmit} className="space-y-4">
         <p className="text-sm text-brand-muted">
-          Cierra las reglas base abiertas con fecha de hoy y crea reglas
-          nuevas con vigencia desde mañana. Cada cambio queda en la bitácora.
+          El ajuste rige <strong>desde hoy</strong> y mueve el precio público y
+          el precio cliente de cada servicio por el mismo porcentaje,
+          sincronizando el catálogo con la facturación al instante. Después
+          podés seguir editando cualquier precio a mano. Cada cambio queda en la
+          bitácora.
         </p>
         <Field label="Categoría" hint="Vacío = todos los servicios activos">
           <Select

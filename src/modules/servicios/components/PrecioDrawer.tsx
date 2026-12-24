@@ -119,6 +119,19 @@ export function PrecioDrawer({
       setErr('Ingresá el nombre del convenio.');
       return;
     }
+    // La regla base dirige el precio público del catálogo (sync efecto-hoy,
+    // DGG-288). Una base futura no se reflejaría en el catálogo hasta activarse
+    // (sin cron, Opción A) → la bloqueamos para no reabrir drift.
+    if (
+      draft.alcance === 'base' &&
+      draft.vigente_desde &&
+      draft.vigente_desde > today()
+    ) {
+      setErr(
+        'La regla base rige desde hoy para que el catálogo la refleje al instante. Programá el cambio el día que deba entrar en vigencia.',
+      );
+      return;
+    }
 
     setSaving(true);
     const origen =
@@ -291,10 +304,18 @@ export function PrecioDrawer({
               placeholder="0,00"
             />
           </Field>
-          <Field label="Vigente desde">
+          <Field
+            label="Vigente desde"
+            hint={
+              draft.alcance === 'base'
+                ? 'La regla base rige desde hoy'
+                : undefined
+            }
+          >
             <Input
               type="date"
               value={draft.vigente_desde}
+              min={draft.alcance === 'base' ? today() : undefined}
               onChange={(e) =>
                 setDraft({ ...draft, vigente_desde: e.target.value })
               }

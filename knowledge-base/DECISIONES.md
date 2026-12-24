@@ -10145,6 +10145,27 @@ edición mismo día, sin-regla, preferenciales intactos, regla futura sin crash,
 verificación post-apply (resolver real `hoy_ar()`=510000, 0 drift, R16/R17 OK) + prueba en vivo. Build
 limpio + types regenerados.
 
+**→ Cierre del DRIFT INVERSO — GAP (a) resuelto (2026-12-24 · migs 0814 + 0815 · E-GG-370..372).**
+Pablo eligió **Opción A ("efecto HOY + sync")** para las 3 puertas que cambiaban la regla base sin tocar
+el catálogo (ajuste masivo, "Nuevo precio" base, comprobante persistencia `'general'`):
+- **Trigger simétrico (0814)** `AFTER INSERT/UPDATE ON tabulador_precios` → `_tabulador_sync_servicio_precio`
+  (SECDEF, R17): cuando cambia una **regla base abierta vigente hoy**, sincroniza `servicios.precio_publico`.
+  Cierra el bucle con el trigger reverso de DGG-288 (ambos idempotentes `IS DISTINCT FROM` → el rebote
+  corta en 1 hop, sin recursión — verificado e2e). `ajuste_masivo_precios` pasó a regir **HOY**
+  (`hoy_ar()`), no mañana.
+- **Ambos precios (0815 · decisión de Pablo 2026-12-24):** *"Ambos se moverán por el mismo % pero eso no
+  impedirá edición manual de cualquiera de los dos precios."* → el ajuste masivo mueve `precio_publico`
+  **y** `precio_cliente` por el mismo %, y **cubre los servicios activos sin regla base** (antes los
+  saltaba; p.ej. `rpac_ddjj`). La edición manual de cualquiera sigue intacta. Bitácora con fila por pata
+  (etiquetada público/cliente). (E-GG-370 / E-GG-371.)
+- **Borde "regla base futura" (E-GG-372):** sin cron (Opción A), una base futura no sincronizaría el
+  catálogo al activarse → `PrecioDrawer` bloquea fecha futura sólo para alcance **base** (las
+  preferenciales/convenio mantienen fecha libre, no afectan `precio_publico`). GAP (b) despublicar y
+  (c) `cursos.precio_lista` (campus) siguen **fuera de scope** (otro subsistema / otra decisión).
+- **Cierre §6:** doble auditoría (3 agentes REVISAR + e2e BEGIN/ROLLBACK: ambas patas, servicio sin
+  base, gratis sin fila espuria, divergente 80000/79999.99, sin loop infinito, count honesto) + R16
+  (0 overloads en todo `public`) + prueba en vivo. Build limpio + types sin cambios (firma idéntica).
+
 ## DGG-289 · DDJJ externa: los documentos de la presentación se ven (y descargan) en el Portal del Cliente (2026-12-22, migs 0800-0801)
 
 **Problema (OBS JL):** el wizard "Presentación de DDJJ externa" adjuntaba los documentos (REMITO/acuse)

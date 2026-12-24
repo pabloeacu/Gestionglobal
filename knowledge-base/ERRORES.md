@@ -8706,3 +8706,48 @@ moderar→gestoria · borrar→origen+usuario NULL.
 - **Fecha / módulo:** 2026-12-23 · DGG-293 · migs 0812·0813 · `credencial_reg_autocargar` ·
   `credencial_reg_set/moderar/borrar/meta` · `AccesoDdjjSinCredenciales.tsx` · `PortalDdjjPage.tsx` ·
   `ddjj.ts` · `CredencialesDdjjCard.tsx`.
+
+### E-GG-370 · Ajuste masivo movía solo el precio público; `precio_cliente` quedaba stale
+- **Síntoma / causa raíz:** doble auditoría §6 del drift inverso (0814). `ajuste_masivo_precios`
+  movía la regla base (→ `precio_publico` vía trigger simétrico 0814) pero **nunca tocaba
+  `precio_cliente`**. Tras un "+X% IPC", las dos columnas del catálogo (Público/Cliente) divergían
+  y la copy del modal sobre-prometía "el mismo número". Pre-existente al modelo de dos precios
+  (mig 0134), pero 0814 lo hizo **visible** (antes `precio_publico` tampoco se movía en la grilla,
+  así que la divergencia no se veía).
+- **Fix:** (mig 0815 + **decisión de Pablo 2026-12-24**) el ajuste masivo mueve **AMBOS** precios por
+  el mismo %, **sin impedir la edición manual** de ninguno (no hay constraint nuevo). Pata cliente =
+  `UPDATE` directo de `servicios.precio_cliente` (ortogonal al tabulador; no toca `precio_base` porque
+  `precio_publico` es non-null → trigger reverso DGG-288 no-op). Bitácora: una fila `precio_audit` por
+  pata, `motivo` etiquetado "· Precio público/cliente" para distinguirlas. Copy del modal reescrita.
+- **Prevención:** **R19 / §6 fan-out** — cuando un chunk cambia *quién* escribe una fuente-de-verdad
+  (`precio_publico`), enumerar TODOS los valores correlacionados (`precio_cliente`) y **decidir con el
+  dueño** si siguen o no. Surfaceado por los 3 agentes del §6; no se decidió unilateral (afecta
+  facturación al cliente).
+- **Fecha / módulo:** 2026-12-24 · DGG-288 · mig 0815 · `ajuste_masivo_precios` · `AjusteMasivoModal.tsx`.
+
+### E-GG-371 · Ajuste masivo saltaba los servicios activos SIN regla base
+- **Síntoma / causa raíz:** el `FOR` de `ajuste_masivo_precios` iteraba `tabulador_precios` (regla base
+  abierta) con JOIN a `servicios`, así que un servicio activo **sin** regla base (p.ej. `rpac_ddjj`
+  $20.000) quedaba fuera del "+X%", **pese a que la copy dice "todos los servicios activos"**.
+- **Fix:** (mig 0815) el loop ahora itera **servicios activos** (no reglas base). Con regla base →
+  ajusta la regla (el trigger sincroniza `precio_publico`). Sin regla base → `UPDATE` directo de
+  `precio_publico` (trigger reverso DGG-288 no-op si no hay regla → no crea regla fantasma).
+  `precio_cliente` directo siempre. E2E: `rpac_ddjj` 20000→22000 en público y cliente, sin crear
+  regla base; el free ($0) no genera fila ni cuenta (count honesto).
+- **Prevención:** paridad **copy ↔ comportamiento** (análoga a R14): si el texto dice "todos", que
+  sea verdad.
+- **Fecha / módulo:** 2026-12-24 · DGG-288 · mig 0815 · `ajuste_masivo_precios`.
+
+### E-GG-372 · Bordes de fechado de la regla base del tabulador (futura sin cron · solape mismo día)
+- **Caso (§6 audit, agentes A#10 / C#1-2 / #12):** (a) `PrecioDrawer` permitía crear una regla **base**
+  con `vigente_desde` futura; bajo **Opción A (sin cron)** el trigger simétrico la saltea y, al
+  activarse por paso del tiempo, nada sincroniza `precio_publico` → reabriría drift ese día (resolver
+  cobra el precio nuevo, catálogo muestra el viejo). (b, pre-existente) `crearPrecio` cierra la base
+  abierta con `vigente_hasta=hoy` (no `hoy-1`) → solape de 1 día; el resolver (`ORDER BY vigente_desde
+  DESC LIMIT 1`) lo tolera y desempata siempre a la nueva.
+- **Fix (a):** guard en `PrecioDrawer` — `alcance='base'` NO admite fecha futura (`min=hoy` +
+  validación en submit + hint). Las demás alcances (preferencial/convenio/consorcio) mantienen fecha
+  libre (no afectan `precio_publico`). **(b): DOCUMENTADO / aceptado (benigno)** — no lo introduce
+  0814/0815; unificar `crearPrecio` al patrón in-place/`hoy-1` de `ajuste_masivo` queda como mejora
+  futura (toca `crearPrecio` que escribe el tabulador directo, facturación-adyacente).
+- **Fecha / módulo:** 2026-12-24 · DGG-288 · `PrecioDrawer.tsx` · `servicios.ts` (`crearPrecio`).
