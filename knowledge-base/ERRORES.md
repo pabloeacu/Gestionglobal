@@ -8774,3 +8774,29 @@ moderar→gestoria · borrar→origen+usuario NULL.
   alimente la facturación.
 - **Fecha / módulo:** 2026-12-24 · DGG-288 (GAP b) · mig 0816 · `servicios/{ServicioFormDrawer,
   ServiciosListPage,ServicioDetailPage}` · `api/servicios` · `PresupuestoWizardPage`.
+
+### E-GG-374 · Catálogo `servicios` legible por `anon` vía PostgREST + gerencia no veía los inactivos
+- **Caso (hardening, decisión de Pablo 2026-12-24, destapado en el fan-out §6 de E-GG-373):** la única
+  policy de SELECT de `public.servicios` era `servicios_select_public USING (activo)` para roles
+  `{authenticated, anon}`, y `anon` tenía GRANT SELECT. Con la anon key (pública en el bundle del
+  front, por diseño) **cualquiera SIN cuenta podía bajar por PostgREST el catálogo activo entero +
+  precios**. Ninguna superficie pública/cliente lo necesita: landing = const estática; catálogo
+  público "Solicitar servicio" = tabla `formularios` (RPC propia); portal/cliente = RPCs SECURITY
+  DEFINER que bypassean RLS; 0 vistas sobre `servicios`; la única función INVOKER que menciona la
+  palabra ("prospecto_nombre_pila") NO lee la tabla. Las únicas lecturas directas del front son de
+  gerencia (`api/servicios.ts`, `api/reportes.ts`). **Efecto colateral latente:** con `USING(activo)`,
+  ni gerencia veía los servicios INACTIVOS por RLS → el toggle "Sólo activos" de la grilla quedaba a
+  medias (gerencia no podía ver ni reactivar un servicio dado de baja; verificado: gerente veía 10 de
+  11, inactivos_visibles=0).
+- **Fix (mig 0817):** `DROP POLICY servicios_select_public` → `CREATE POLICY servicios_select_staff
+  FOR SELECT TO authenticated USING (private.is_staff())` (staff = gerente/operador ve activos E
+  inactivos) + `REVOKE SELECT ON public.servicios FROM anon`. e2e (3 sillas): anon → **42501 permission
+  denied** (ni llega a la tabla); gerente → 11 (incl. 1 inactivo); cliente no-staff → 0 directo; RPCs
+  DEFINER intactas. Prueba en vivo: /servicios carga como gerente, destildar "Sólo activos" ahora
+  revela "Inscripción al RPAC · Persona Jurídica" (inactivo) con pill INACTIVO; consola limpia.
+- **Prevención:** una policy `USING (true/activo)` que incluya `anon` sobre una tabla de negocio es una
+  puerta abierta por default; restringir a `is_staff()`/`is_gerente()` salvo que un flujo público la
+  necesite de verdad — y ahí exponer por RPC SECURITY DEFINER sólo las columnas necesarias, nunca la
+  fila entera por RLS. Smell check en auditorías: `SELECT polname, polroles::regrole[] ... WHERE
+  'anon' = ANY(...)` sobre tablas que no sean públicas a propósito.
+- **Fecha / módulo:** 2026-12-24 · hardening post-E-GG-373 · mig 0817 · RLS `public.servicios`.
