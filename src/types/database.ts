@@ -7920,6 +7920,7 @@ export type Database = {
           precio_cliente: number | null
           precio_modo: string
           precio_publico: number | null
+          publicado: boolean
           requiere_administracion: boolean
           requiere_consorcio: boolean
           resumen_comercial: string | null
@@ -7950,6 +7951,7 @@ export type Database = {
           precio_cliente?: number | null
           precio_modo: string
           precio_publico?: number | null
+          publicado?: boolean
           requiere_administracion?: boolean
           requiere_consorcio?: boolean
           resumen_comercial?: string | null
@@ -7979,6 +7981,7 @@ export type Database = {
           precio_cliente?: number | null
           precio_modo?: string
           precio_publico?: number | null
+          publicado?: boolean
           requiere_administracion?: boolean
           requiere_consorcio?: boolean
           resumen_comercial?: string | null

@@ -48,6 +48,9 @@ type Draft = {
   vigencia_meses: string;
   habilitado_formulario_publico: boolean;
   formulario_publico_slug: string;
+  // Ofrecido públicamente / en presupuestos. Ortogonal al precio: despublicar
+  // NO cambia precio_publico ni lo facturado (E-GG-373, DGG-288).
+  publicado: boolean;
   observaciones: string;
 };
 
@@ -67,6 +70,7 @@ const EMPTY: Draft = {
   vigencia_meses: '',
   habilitado_formulario_publico: false,
   formulario_publico_slug: '',
+  publicado: true,
   observaciones: '',
 };
 
@@ -103,6 +107,7 @@ export function ServicioFormDrawer({
         vigencia_meses: servicio.vigencia_meses?.toString() ?? '',
         habilitado_formulario_publico: servicio.habilitado_formulario_publico,
         formulario_publico_slug: servicio.formulario_publico_slug ?? '',
+        publicado: servicio.publicado,
         observaciones: servicio.observaciones ?? '',
       });
     } else {
@@ -163,6 +168,7 @@ export function ServicioFormDrawer({
       habilitado_formulario_publico: draft.habilitado_formulario_publico,
       formulario_publico_slug:
         draft.formulario_publico_slug.trim() || null,
+      publicado: draft.publicado,
       observaciones: draft.observaciones.trim() || null,
     };
 
@@ -291,9 +297,11 @@ export function ServicioFormDrawer({
             El precio es el monto que paga el cliente al final.
             Si el comprobante se transforma en factura A, el IVA se
             calcula al desglosar — el TOTAL siempre se respeta.
-            Dejá un precio vacío para que ese canal NO ofrezca este servicio.
             Al guardar, este precio pasa a ser el precio vigente de
             facturación (la regla base del tabulador se actualiza sola).
+            Para <strong>dejar de ofrecer</strong> el servicio sin cambiar lo
+            facturado, usá el toggle «Publicado» (más abajo) — vaciar el precio
+            NO es la forma de despublicar.
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field
@@ -329,6 +337,15 @@ export function ServicioFormDrawer({
               />
             </Field>
           </div>
+          {isEdit &&
+            draft.precio_publico.trim() === '' &&
+            draft.precio_cliente.trim() !== '' && (
+              <p className="mt-3 text-xs text-amber-700">
+                Sin precio público: la facturación usará el precio cliente. Si
+                sólo querés dejar de ofrecerlo, dejá el precio y usá el toggle
+                «Publicado».
+              </p>
+            )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -367,6 +384,7 @@ export function ServicioFormDrawer({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {(
             [
+              ['publicado', 'Publicado (se ofrece en presupuestos)'],
               [
                 'requiere_administracion',
                 'Requiere administración',

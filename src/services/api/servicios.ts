@@ -275,6 +275,12 @@ export interface CrearServicioInput {
   vigencia_meses?: number | null;
   habilitado_formulario_publico?: boolean;
   formulario_publico_slug?: string | null;
+  /**
+   * Si el servicio se OFRECE en superficies públicas/presupuestos. Ortogonal al
+   * precio: despublicar (publicado=false) NO cambia precio_publico ni lo
+   * facturado (E-GG-373, DGG-288). Default true al alta.
+   */
+  publicado?: boolean;
   observaciones?: string | null;
   // Si viene, se crea un tabulador_precios base con este monto.
   precio_inicial?: number;
@@ -295,6 +301,7 @@ export async function crearServicio(
     precio_cliente: input.precio_cliente ?? precioFallback,
     iva_alicuota: input.iva_alicuota ?? '21',
     activo: true,
+    publicado: input.publicado ?? true,
   };
 
   const { data, error } = await supabase
@@ -351,6 +358,35 @@ export async function activarServicio(
     .update({ activo: true })
     .eq('id', id);
   if (error) return fail('SERV_ACTIVATE', error.message, error);
+  return ok(true);
+}
+
+/**
+ * Despublicar / publicar un servicio SIN tocar su precio. Reemplaza el viejo
+ * "vaciar precio_publico" que bajaba el facturado en silencio (E-GG-373).
+ * publicado=false → el servicio sigue activo y facturable, pero no se ofrece en
+ * los presupuestos (el catálogo público/landing se gobierna con `activo`, no con
+ * este flag); el precio y la regla base del tabulador quedan intactos.
+ */
+export async function despublicarServicio(
+  id: string,
+): Promise<ApiResponse<true>> {
+  const { error } = await supabase
+    .from('servicios')
+    .update({ publicado: false })
+    .eq('id', id);
+  if (error) return fail('SERV_UNPUBLISH', error.message, error);
+  return ok(true);
+}
+
+export async function publicarServicio(
+  id: string,
+): Promise<ApiResponse<true>> {
+  const { error } = await supabase
+    .from('servicios')
+    .update({ publicado: true })
+    .eq('id', id);
+  if (error) return fail('SERV_PUBLISH', error.message, error);
   return ok(true);
 }
 

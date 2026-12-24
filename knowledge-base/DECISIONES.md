@@ -10338,3 +10338,16 @@ aviso a prueba de adversario, R16 (0 overloads) / R17 (0 violaciones) limpios, O
 Hallazgos menores saldados in-chunk (E-GG-366 moderar sin origen · E-GG-367 set pisaba origen en
 guardado vacío · E-GG-368 borrar stale + launcher vacío tras borrado) + 1 documentado benigno
 (E-GG-369 prop_* colgado, UI-unreachable). Migs 0812+0813; build limpio + types regen.
+
+## DGG-288 — cierre de GAPs de pricing (2026-12-24)
+1. **GAP (b) — despublicar vía flag `publicado` (no guardia, no "dejarlo así").** Pablo eligió, entre
+   3 opciones, agregar `servicios.publicado` (mig 0816) para separar "ofrecido públicamente" del
+   PRECIO. El viejo "despublicar" (vaciar `precio_publico`) bajaba lo facturado en silencio por el
+   COALESCE que alimenta `precio_base`→regla base del tabulador (E-GG-373). Ahora `publicado=false`
+   mantiene el precio y no toca la facturación; el wizard de presupuestos filtra `activo && publicado`.
+   La facturación/sync de DGG-288 NO se tocó (flag ortogonal).
+2. **GAP (c) — `cursos.precio_lista` es INDEPENDIENTE a propósito.** Los cursos del campus son una
+   línea de producto separada, sin FK a `servicios`; `precio_lista` es el SSOT de "pago completo" de
+   matrículas (migs 0479/0499). Decisión de Pablo (2026-12-24): NO se vincula ni sincroniza con el
+   tabulador. Si en el futuro un curso debiera compartir precio con un servicio del catálogo, se
+   re-evalúa con un vínculo explícito. Cierra el flag de `project_pricing_tabulador`.

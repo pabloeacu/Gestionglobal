@@ -11,6 +11,8 @@ import {
   X,
   Globe,
   Users,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   Button,
@@ -28,6 +30,8 @@ import { formatDateShort, formatTimestampDate } from '@/lib/dates';
 import {
   getServicio,
   cerrarPrecio,
+  despublicarServicio,
+  publicarServicio,
   listAuditServicio,
   listCategorias,
   PRECIO_MODO_LABEL,
@@ -100,6 +104,34 @@ export function ServicioDetailPage() {
     void load();
   }
 
+  async function togglePublicado() {
+    if (!data) return;
+    const s = data.servicio;
+    if (s.publicado) {
+      const ok = await confirm({
+        title: `Despublicar “${s.nombre}”`,
+        message:
+          'El servicio dejará de ofrecerse en los presupuestos. Sigue activo y facturable; el precio y lo facturado NO cambian.',
+        confirmLabel: 'Despublicar',
+      });
+      if (!ok) return;
+      const r = await despublicarServicio(s.id);
+      if (!r.ok) {
+        toast.error(humanizeError(r.error));
+        return;
+      }
+      toast.success('Servicio despublicado (precio intacto).');
+    } else {
+      const r = await publicarServicio(s.id);
+      if (!r.ok) {
+        toast.error(humanizeError(r.error));
+        return;
+      }
+      toast.success('Servicio publicado.');
+    }
+    void load();
+  }
+
   const tabs: TabItem[] = [
     { key: 'precios', label: 'Precios' },
     { key: 'historial', label: 'Historial' },
@@ -136,6 +168,12 @@ export function ServicioDetailPage() {
                     data.servicio.precio_modo as PrecioModo
                   ] ?? data.servicio.precio_modo}
                 </p>
+                {!data.servicio.publicado && (
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                    <EyeOff size={12} /> No publicado · no se ofrece (precio
+                    intacto)
+                  </span>
+                )}
                 {data.servicio.descripcion && (
                   <p className="mt-2 max-w-2xl text-sm text-brand-ink/80">
                     {data.servicio.descripcion}
@@ -149,6 +187,21 @@ export function ServicioDetailPage() {
           </div>
           {data && (
             <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => void togglePublicado()}
+              >
+                {data.servicio.publicado ? (
+                  <>
+                    <EyeOff size={16} /> Despublicar
+                  </>
+                ) : (
+                  <>
+                    <Eye size={16} /> Publicar
+                  </>
+                )}
+              </Button>
               <Button
                 variant="secondary"
                 type="button"

@@ -11,6 +11,8 @@ import {
   AlertCircle,
   Power,
   PowerOff,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   Button,
@@ -30,6 +32,8 @@ import {
   listServicios,
   desactivarServicio,
   activarServicio,
+  despublicarServicio,
+  publicarServicio,
   PRECIO_MODOS,
   PRECIO_MODO_LABEL,
   type PrecioModo,
@@ -149,6 +153,32 @@ export function ServiciosListPage() {
         return;
       }
       toast.success('Servicio activado.');
+    }
+    void load();
+  }
+
+  async function togglePublicado(s: ServicioListItem) {
+    if (s.publicado) {
+      const ok = await confirm({
+        title: `Despublicar “${s.nombre}”`,
+        message:
+          'El servicio dejará de ofrecerse en los presupuestos. Sigue activo y facturable; el precio y lo facturado NO cambian. Podés volver a publicarlo cuando quieras.',
+        confirmLabel: 'Despublicar',
+      });
+      if (!ok) return;
+      const r = await despublicarServicio(s.id);
+      if (!r.ok) {
+        toast.error(humanizeError(r.error));
+        return;
+      }
+      toast.success('Servicio despublicado (precio intacto).');
+    } else {
+      const r = await publicarServicio(s.id);
+      if (!r.ok) {
+        toast.error(humanizeError(r.error));
+        return;
+      }
+      toast.success('Servicio publicado.');
     }
     void load();
   }
@@ -354,23 +384,47 @@ export function ServiciosListPage() {
                         <PrecioCol value={r.precio_cliente} />
                       </td>
                       <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => void toggleActivo(r)}
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium transition',
-                            r.activo
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                              : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100',
-                          )}
-                        >
-                          {r.activo ? (
-                            <Power size={12} />
-                          ) : (
-                            <PowerOff size={12} />
-                          )}
-                          {r.activo ? 'Activo' : 'Inactivo'}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void toggleActivo(r)}
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium transition',
+                              r.activo
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100',
+                            )}
+                          >
+                            {r.activo ? (
+                              <Power size={12} />
+                            ) : (
+                              <PowerOff size={12} />
+                            )}
+                            {r.activo ? 'Activo' : 'Inactivo'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void togglePublicado(r)}
+                            title={
+                              r.publicado
+                                ? 'Se ofrece en presupuestos'
+                                : 'No se ofrece (precio intacto)'
+                            }
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium transition',
+                              r.publicado
+                                ? 'border-brand-cyan/30 bg-brand-cyan-pale/40 text-brand-cyan hover:bg-brand-cyan-pale/70'
+                                : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100',
+                            )}
+                          >
+                            {r.publicado ? (
+                              <Eye size={12} />
+                            ) : (
+                              <EyeOff size={12} />
+                            )}
+                            {r.publicado ? 'Publicado' : 'Oculto'}
+                          </button>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Link

@@ -168,7 +168,10 @@ export function PresupuestoWizardPage() {
     let alive = true;
     (async () => {
       const res = await listServiciosActivos();
-      if (alive && res.ok) setCatalogo(res.data.filter((s) => s.activo));
+      // Sólo servicios ofrecidos (publicado). Despublicar (DGG-288 GAP b) saca
+      // el servicio del catálogo de presupuestos sin tocar su precio.
+      if (alive && res.ok)
+        setCatalogo(res.data.filter((s) => s.activo && s.publicado));
       if (isEdit && id) {
         const r = await getPresupuesto(id);
         if (alive && r.ok) {

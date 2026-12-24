@@ -8751,3 +8751,26 @@ moderar→gestoria · borrar→origen+usuario NULL.
   0814/0815; unificar `crearPrecio` al patrón in-place/`hoy-1` de `ajuste_masivo` queda como mejora
   futura (toca `crearPrecio` que escribe el tabulador directo, facturación-adyacente).
 - **Fecha / módulo:** 2026-12-24 · DGG-288 · `PrecioDrawer.tsx` · `servicios.ts` (`crearPrecio`).
+
+### E-GG-373 · Despublicar un servicio (precio_publico=NULL) bajaba el facturado en silencio
+- **Caso (GAP b de DGG-288, cerrado 2026-12-24):** `precio_publico` estaba SOBRECARGADO — era el
+  precio público Y el flag de "se ofrece públicamente" (el API decía textual `null = NO se ofrece por
+  landing`; despublicar = vaciarlo). Pero el trigger BEFORE `_servicios_sync_precio_base` recomputa
+  `precio_base = COALESCE(precio_publico, precio_cliente, precio_base, 0)` y el AFTER
+  `_servicios_sync_tabulador_base` (DGG-288) propaga ese `precio_base` a la regla base del tabulador.
+  Entonces, al "despublicar" un servicio con `precio_cliente` MENOR, el precio FACTURADO bajaba sin
+  aviso. Alcanzable desde la UI: vaciar "Precio público" al editar en `ServicioFormDrawer`. Probado
+  e2e (BEGIN/RAISE/ROLLBACK): servicio 80000/79999.99 → al vaciar público, `precio_base` y la regla
+  base caían a 79999.99.
+- **Fix (decisión de Pablo, 3 opciones → flag):** columna explícita `servicios.publicado` (mig 0816),
+  ORTOGONAL al precio. Despublicar = `publicado=false`: mantiene `precio_publico` y NO toca lo
+  facturado (e2e: con `publicado=false`, base y regla quedan en 80000; precio_publico intacto). API
+  `despublicarServicio`/`publicarServicio`; toggle en el drawer + acción rápida (badge Publicado/
+  Oculto) en lista y detalle; el wizard de presupuestos filtra `activo && publicado`; texto de ayuda
+  corregido ("vaciar el precio NO es despublicar") + nota de transparencia si se vacía el público.
+  `publicado` no lo escribe ningún trigger (R17 n/a); no hay GRANT nuevo (columna hereda).
+- **Prevención:** no sobrecargar un campo de VALOR (precio) como flag de ESTADO (ofrecido); separar
+  "ofrecido" de "precio". Al agregar un flag de visibilidad, verificar que no pase por un COALESCE que
+  alimente la facturación.
+- **Fecha / módulo:** 2026-12-24 · DGG-288 (GAP b) · mig 0816 · `servicios/{ServicioFormDrawer,
+  ServiciosListPage,ServicioDetailPage}` · `api/servicios` · `PresupuestoWizardPage`.
