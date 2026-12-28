@@ -215,30 +215,30 @@ SELECT public.registrar_pago_egreso(
 
 ---
 
-## 6. Alertas automáticas (el 25 y el 1 de cada mes)
+## 6. Alertas automáticas (el 28 y el 7 de cada mes)
 
-Pablo quiere un **email recordatorio los días 25 y 1 de cada mes** para asegurarse de que no quedó
-ninguna obligación **sin cargar**. Mecanismo: una **tarea programada en la nube** (skill `/schedule`)
-que se dispara, chequea la base y manda el mail.
+Pablo quiere un **email recordatorio los días 28 y 7 de cada mes** para asegurarse de que no quedó
+ninguna obligación **sin cargar** (las facturas llegan aprox. entre el 28 y el 6). Mecanismo: una
+**tarea programada en la nube** (skill `/schedule`) que se dispara, chequea la base y manda el mail.
 
 > **YA CREADA (28/12/2026):** `trig_01LR7WtXXsi9B5rZhyARZsyq` — gestionar en
 > https://claude.ai/code/routines/trig_01LR7WtXXsi9B5rZhyARZsyq · cron `CRON_TZ=America/Buenos_Aires
-> 0 9 1,25 * *` · conectores Supabase + Gmail · prompt self-contained. **El prompt vivo de esa tarea
+> 0 9 7,28 * *` · conectores Supabase + Gmail · prompt self-contained. **El prompt vivo de esa tarea
 > es la fuente de verdad**; lo de abajo queda como referencia del contenido.
 
 **Configurala UNA vez** (con `/schedule`) con estos parámetros:
 
-- **Nombre:** `Alerta obligaciones infra — 25 y 1`
-- **Cron:** `CRON_TZ=America/Buenos_Aires 0 9 1,25 * *` → 09:00 ART los días 1 y 25 (equivale al viejo `0 12 1,25 * *` UTC).
+- **Nombre:** `Alerta obligaciones infra — 28 y 7`
+- **Cron:** `CRON_TZ=America/Buenos_Aires 0 9 7,28 * *` → 09:00 ART los días 28 y 7.
 - **Repo:** https://github.com/pabloeacu/Gestionglobal
 - **Conectores que necesita:** **Supabase** (para consultar la base) y **Gmail** (para mandar el mail).
 - **Prompt del agente (self-contained):**
 
 > Sos el vigía de las obligaciones de infraestructura de Gestión Global. Leé el archivo
-> `OBLIGACIONES_PAGO.md` del repo para el contexto completo. Hoy es día de chequeo (1 o 25).
+> `OBLIGACIONES_PAGO.md` del repo para el contexto completo. Hoy es día de chequeo (28 o 7).
 > Tarea: consultá en Supabase (proyecto `kaoyhkebnidzqjixvchh`) si están cargadas las obligaciones de
-> **Supabase, Vercel y Google** del **mes objetivo** (si hoy es día 1 → mes anterior recién cerrado;
-> si hoy es día 25 → mes actual, que está por cerrar y cuya factura ya llega). Después mandá UN email a
+> **Supabase, Vercel y Google** del **mes objetivo** (si hoy es día 28 → mes actual, que está por
+> cerrar y cuyas facturas empiezan a llegar; si hoy es día 7 → mes anterior, ya cerrado). Después mandá UN email a
 > `pabloeacu@gmail.com`:
 > - Si **falta** cargar alguna → asunto `⚠️ Faltan cargar obligaciones de infra` y en el cuerpo listá
 >   cuáles faltan (proveedor + mes) y recordá las reglas (dólar oficial BNA venta del día + vencimiento
@@ -248,12 +248,12 @@ que se dispara, chequea la base y manda el mail.
 > NO cargues vos las obligaciones en este chequeo (sólo avisás), salvo que Pablo te lo pida.
 > No muevas plata ni toques nada fuera de leer la base y mandar el mail.
 
-> Lógica del chequeo (día 1 vs día 25) — **el mes objetivo es el del ciclo de facturación en curso**
-> (las facturas de un mes llegan entre el 25 de ese mes y el 1 del siguiente): el **día 1** apunta al
-> **mes anterior** (recién cerrado, listo para cargar); el **día 25** al **mes actual** (está por
-> cerrar y su factura ya está llegando). En **ambas** fechas se reportan los **3** ítems de ese mes.
-> SQL del filtro: `date_trunc('month', fecha) = (CASE WHEN extract(day from CURRENT_DATE)=1 THEN
-> date_trunc('month', CURRENT_DATE) - interval '1 month' ELSE date_trunc('month', CURRENT_DATE) END)`.
+> Lógica del chequeo (día 28 vs día 7) — **el mes objetivo es el del ciclo de facturación en curso**
+> (las facturas de un mes llegan aprox. entre el 28 de ese mes y el 6 del siguiente): el **día 28**
+> apunta al **mes actual** (por cerrar, sus facturas empiezan a llegar); el **día 7** al **mes
+> anterior** (ya cerrado, con todas las facturas adentro). En **ambas** fechas se reportan los **3**
+> ítems de ese mes. SQL del filtro: `date_trunc('month', fecha) = (CASE WHEN extract(day from
+> CURRENT_DATE)=7 THEN date_trunc('month', CURRENT_DATE) - interval '1 month' ELSE date_trunc('month', CURRENT_DATE) END)`.
 
 *(Si en la nube no estuvieran disponibles los conectores Supabase/Gmail, alternativa: tarea
 programada local — `mcp__scheduled-tasks` — corriendo esta misma lógica cuando la máquina esté
