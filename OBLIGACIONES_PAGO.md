@@ -24,6 +24,7 @@
 | API front (referencia) | `src/services/api/egresos.ts` → `emitirEgreso()`, `listObligaciones()` |
 | Categoría a usar (siempre) | **"Servicios Web"** · id `03631569-cd43-463a-8069-eca9ede52b1e` |
 | Caja con la que se pagan | **"MP. Gestión Global"** (MercadoPago) · id `196ea7c8-867a-45c7-8116-090fa69fe258` |
+| Partner con participación | **FundPlata** · `partner_id` `784902ff-bb24-4664-a6a5-3c9429e79c97` · convenio **50% de costos** desde 07/2026 (aplica a **Supabase y Vercel**, **NO** a Google) |
 | Email de Pablo (para alertas) | `pabloeacu@gmail.com` |
 | Gerentes (staff) | Pablo `49aca7aa-b4fb-4855-aaf3-f05ddafa56d5` · JL `b97088cb-a01a-421f-951a-c36ae161aa17` |
 
@@ -35,8 +36,15 @@
 | **Vercel** | `2a3ea6a1-ca23-4a8c-b86b-e3d7a499e9a8` | US$ 32 | el hosting de la plataforma + el tracking de campañas |
 | **Google** | `43ef8879-7933-4d78-8e7f-b10ea3645d32` | US$ 16,80 | la casilla de correo de gestionglobal.ar (débito automático de Pablo) |
 
-> El monto en USD es el **vigente a hoy**. Si el proveedor cambia el precio, usá el USD de la
-> factura/cargo real de ese mes y anotalo (y avisale a Pablo en la misma corrida).
+> Los USD de la tabla son **solo de referencia** y cambian mes a mes: **Pablo te pasa el monto real
+> de cada proveedor** (y te da el OK) antes de cada carga. Nunca cargues de oficio. Lo que NO cambia
+> es la lógica del concepto, el cálculo `total = USD × TC` y el TC (dólar oficial BNA venta del día
+> en que cargás). Ej. real: Supabase de dic/2026 vino US$ 53,71 (no 55).
+>
+> **Participación del partner FundPlata (50%):** **Supabase** y **Vercel** se atribuyen a FundPlata
+> (`partner_id_atribucion = 784902ff-bb24-4664-a6a5-3c9429e79c97`); el convenio aplica 50% de costos
+> automáticamente en la sábana del partner (`partner_sabana`). **Google NO lleva partner.** El egreso
+> NO guarda el porcentaje: solo se setea `partner_id_atribucion`; el 50% lo pone el convenio.
 
 ---
 
@@ -152,15 +160,20 @@ SELECT public.emitir_egreso(
   p_fecha           := DATE '2026-12-31',     -- último día del mes facturado
   p_vencimiento     := DATE '2027-01-10',     -- día 10 del mes posterior
   p_categoria_id    := '03631569-cd43-463a-8069-eca9ede52b1e',  -- Servicios Web
-  p_proveedor_id    := '8cefdc3d-aa2c-4013-81e5-f2f9f457e21d'   -- Supabase
+  p_proveedor_id    := '8cefdc3d-aa2c-4013-81e5-f2f9f457e21d',  -- Supabase
+  p_partner_id_atribucion := '784902ff-bb24-4664-a6a5-3c9429e79c97'  -- FundPlata 50% (Supabase y Vercel; Google NO)
 );
 ```
 Repetir para **Vercel** (`p_proveedor_id := '2a3ea6a1-ca23-4a8c-b86b-e3d7a499e9a8'`, USD 32, su
-concepto) y **Google** (`p_proveedor_id := '43ef8879-7933-4d78-8e7f-b10ea3645d32'`, USD 16,80, su
-concepto con `Venc. 01/2027`, y `p_observaciones := 'N° comprobante <nro>'` cuando lo tengas).
+concepto, **también con `p_partner_id_atribucion := '784902ff-bb24-4664-a6a5-3c9429e79c97'`** —
+FundPlata 50%) y **Google** (`p_proveedor_id := '43ef8879-7933-4d78-8e7f-b10ea3645d32'`, USD 16,80,
+su concepto con `Venc. 01/2027`, **SIN partner** (`p_partner_id_atribucion` en null), y
+`p_observaciones := 'N° comprobante <nro>'` cuando lo tengas).
 
-> `administracion_id`, `consorcio_id`, `partner_id_atribucion` van **en null**: es un gasto global de
-> la empresa, no se atribuye a ningún cliente ni partner.
+> `administracion_id`, `consorcio_id`, `curso_id`, `tramite_id` van **en null** (gasto global, no se
+> atribuye a ningún cliente). **`partner_id_atribucion`: FundPlata `784902ff-bb24-4664-a6a5-3c9429e79c97`
+> para Supabase y Vercel; NULL para Google.** El 50% no se escribe en el egreso: lo aplica el convenio
+> vía `partner_sabana`.
 
 ### 4.3 Alta por UI (equivalente humano)
 Entrar logueado como gerente a `/gerencia/finanzas/obligaciones` → botón **"Nueva obligación"** →
@@ -205,13 +218,18 @@ SELECT public.registrar_pago_egreso(
 ## 6. Alertas automáticas (el 25 y el 1 de cada mes)
 
 Pablo quiere un **email recordatorio los días 25 y 1 de cada mes** para asegurarse de que no quedó
-ninguna obligación **sin cargar**. Mecanismo recomendado: una **tarea programada en la nube** (skill
-`/schedule`) que se dispara, chequea la base y manda el mail.
+ninguna obligación **sin cargar**. Mecanismo: una **tarea programada en la nube** (skill `/schedule`)
+que se dispara, chequea la base y manda el mail.
+
+> **YA CREADA (28/12/2026):** `trig_01LR7WtXXsi9B5rZhyARZsyq` — gestionar en
+> https://claude.ai/code/routines/trig_01LR7WtXXsi9B5rZhyARZsyq · cron `CRON_TZ=America/Buenos_Aires
+> 0 9 1,25 * *` · conectores Supabase + Gmail · prompt self-contained. **El prompt vivo de esa tarea
+> es la fuente de verdad**; lo de abajo queda como referencia del contenido.
 
 **Configurala UNA vez** (con `/schedule`) con estos parámetros:
 
 - **Nombre:** `Alerta obligaciones infra — 25 y 1`
-- **Cron (UTC):** `0 12 1,25 * *`  → 09:00 hora Argentina los días 1 y 25.
+- **Cron:** `CRON_TZ=America/Buenos_Aires 0 9 1,25 * *` → 09:00 ART los días 1 y 25 (equivale al viejo `0 12 1,25 * *` UTC).
 - **Repo:** https://github.com/pabloeacu/Gestionglobal
 - **Conectores que necesita:** **Supabase** (para consultar la base) y **Gmail** (para mandar el mail).
 - **Prompt del agente (self-contained):**
@@ -219,20 +237,23 @@ ninguna obligación **sin cargar**. Mecanismo recomendado: una **tarea programad
 > Sos el vigía de las obligaciones de infraestructura de Gestión Global. Leé el archivo
 > `OBLIGACIONES_PAGO.md` del repo para el contexto completo. Hoy es día de chequeo (1 o 25).
 > Tarea: consultá en Supabase (proyecto `kaoyhkebnidzqjixvchh`) si están cargadas las obligaciones de
-> **Supabase, Vercel y Google** correspondientes al **último mes cerrado** (query de pre-chequeo de la
-> §4.1 del archivo, filtrando por el mes que corresponde). Después mandá UN email a
+> **Supabase, Vercel y Google** del **mes objetivo** (si hoy es día 1 → mes anterior recién cerrado;
+> si hoy es día 25 → mes actual, que está por cerrar y cuya factura ya llega). Después mandá UN email a
 > `pabloeacu@gmail.com`:
 > - Si **falta** cargar alguna → asunto `⚠️ Faltan cargar obligaciones de infra` y en el cuerpo listá
->   cuáles faltan (proveedor + mes) y recordá la regla (dólar oficial BNA venta + vencimiento día 10
->   del mes posterior).
+>   cuáles faltan (proveedor + mes) y recordá las reglas (dólar oficial BNA venta del día + vencimiento
+>   día 10 del mes posterior + Supabase/Vercel con 50% FundPlata, Google sin partner).
 > - Si **están las 3** → asunto `✅ Obligaciones de infra al día` y un cuerpo breve confirmando que
 >   Supabase/Vercel/Google del mes están cargadas (y si alguna sigue impaga, mencionalo).
 > NO cargues vos las obligaciones en este chequeo (sólo avisás), salvo que Pablo te lo pida.
 > No muevas plata ni toques nada fuera de leer la base y mandar el mail.
 
-> Lógica del chequeo (día 1 vs día 25): el **1** apunta al mes que recién cerró (debería estar listo
-> para cargar o ya cargado); el **25** es un recordatorio anticipado de que el mes en curso va a
-> cerrar pronto. En ambos casos el email reporta el estado de carga del último mes cerrado.
+> Lógica del chequeo (día 1 vs día 25) — **el mes objetivo es el del ciclo de facturación en curso**
+> (las facturas de un mes llegan entre el 25 de ese mes y el 1 del siguiente): el **día 1** apunta al
+> **mes anterior** (recién cerrado, listo para cargar); el **día 25** al **mes actual** (está por
+> cerrar y su factura ya está llegando). En **ambas** fechas se reportan los **3** ítems de ese mes.
+> SQL del filtro: `date_trunc('month', fecha) = (CASE WHEN extract(day from CURRENT_DATE)=1 THEN
+> date_trunc('month', CURRENT_DATE) - interval '1 month' ELSE date_trunc('month', CURRENT_DATE) END)`.
 
 *(Si en la nube no estuvieran disponibles los conectores Supabase/Gmail, alternativa: tarea
 programada local — `mcp__scheduled-tasks` — corriendo esta misma lógica cuando la máquina esté
@@ -242,15 +263,16 @@ encendida. El canal de aviso elegido por Pablo es **email**.)*
 
 ## 7. Historial de referencia (lo ya cargado)
 
-Todo lo cargado hasta hoy está **pagado** (saldo 0). Último ciclo cargado = **factura de noviembre
-2026**. El **ciclo de diciembre 2026 todavía NO está cargado** (sería `fecha 2026-12-31`,
-`vencimiento 2027-01-10`) → es lo primero que te toca.
+Hasta nov/2026 todo **pagado** (saldo 0). **Diciembre 2026: Supabase YA cargada** (28/12/2026 ·
+US$ 53,71 · TC 1.655 · $88.890,05 · impaga · 50% FundPlata · id `2a04f39b-20dc-4c5f-a437-a7bd0c5dea01`).
+**Pendientes de diciembre: Vercel y Google** (Pablo pasa los montos). `fecha 2026-12-31`,
+`vencimiento 2027-01-10`.
 
-| Proveedor | Desde | Ciclos cargados | USD | Observación |
+| Proveedor | Desde | Ciclos cargados | USD (ref.) | Observación |
 |---|---|---|---|---|
-| Google (correo) | ago/2026 | ago, sep, oct, nov | 16,80 | débito automático; venc. día 10; lleva N° comprobante |
-| Supabase | oct/2026 | oct, nov | 55 | antes venc. día 1 → ahora día 10 |
-| Vercel | oct/2026 | oct, nov | 32 | antes venc. día 1 → ahora día 10 |
+| Google (correo) | ago/2026 | ago, sep, oct, nov | 16,80 | débito automático; venc. día 10; N° comprobante; **sin partner** |
+| Supabase | oct/2026 | oct, nov, **dic** | 55 | venc. día 10; **50% FundPlata** |
+| Vercel | oct/2026 | oct, nov | 32 | venc. día 10; **50% FundPlata** |
 
 Evolución del TC usado hasta nov: 1.510 → 1.530 → 1.540 → 1.560 → 1.630. *(De acá en más: siempre
 dólar OFICIAL BNA venta del día.)*
