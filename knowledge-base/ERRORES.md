@@ -8800,3 +8800,76 @@ moderar→gestoria · borrar→origen+usuario NULL.
   fila entera por RLS. Smell check en auditorías: `SELECT polname, polroles::regrole[] ... WHERE
   'anon' = ANY(...)` sobre tablas que no sean públicas a propósito.
 - **Fecha / módulo:** 2026-12-24 · hardening post-E-GG-373 · mig 0817 · RLS `public.servicios`.
+
+### E-GG-375 · Aporte de gestoría pendiente queda huérfano en la cola/banner tras el auto-cierre
+- **Caso (reporte Pablo, 2026-12-30):** la gestoría externa (tramites@gestor360.com.ar) manda por
+  mail "trámite finalizado". Eso entra como aporte PENDIENTE de moderación (`tracking_lineas`
+  `categoria='gestor_avance'`, `moderacion_estado='pendiente'`, `visible_cliente=false`). Días
+  después el AGENTE DE CIERRE (`agente_cierre_correr` → `tracking_cerrar_auto`) verifica el
+  expediente en TRAMIX de forma independiente, cierra el trámite y publica SU PROPIA línea de cierre
+  al cliente. Pero el aporte de la gestoría quedaba HUÉRFANO como "pendiente" → seguía encendiendo el
+  banner "Novedades para revisar" (`AportesGestoriaWidget`) y la cola de Moderación (`ModeracionPage`)
+  aunque el trámite ya estaba cerrado. Dos casos reales: TRM-2026-00268 (aporte 10/12 · cerrado 22/12)
+  y TRM-2026-00254 (aporte 07/12 · cerrado 21/12); en ambos el aporte precedía al cierre ~2 semanas y
+  era una nota redundante de "finalizado".
+- **Fix (mig 0818, pedido de Pablo):** cuando el agente cierra (`tracking_cerrar_auto`, SÓLO el cierre
+  AUTOMÁTICO), barre los aportes de gestoría PENDIENTES del trámite a `moderacion_estado='interno'`
+  (`visible_cliente=false`, `moderada_at=now()`, `moderada_por=auth.uid()` → NULL bot). Así la ÚNICA
+  traza pública es la línea de cierre del agente y la novedad desaparece de la cola/banner (ambos
+  filtran `pendiente`). + backfill de los 2 huérfanos `cerrado` existentes. El cierre MANUAL
+  (`tracking_cerrar`) NO barre a propósito: el gerente ve el aporte inline (`ModeracionCard`) y decide.
+  Un aporte POST-cierre NO se toca (`gestor_cargar_avance` intacto): puede traer info contradictoria y
+  debe seguir surgiendo. R16 OK (firma idéntica, 0 overloads); R17 (SECDEF, `tracking_lineas` sólo
+  AFTER INSERT → el UPDATE no re-notifica); R18 e2e con control negativo (aporte post-cierre queda
+  pendiente).
+- **Prevención:** cuando un PRODUCTOR (acá el agente) cierra un estado que otros LECTORES muestran
+  como pendiente, barrer explícitamente lo que queda huérfano (§6-a fan-out). "El agente cierra bien"
+  no alcanza: el huérfano vive en el lector pre-existente.
+- **Fecha / módulo:** 2026-12-30 · DGG-294 · mig 0818 · `tracking_cerrar_auto`.
+
+### E-GG-376 · El auto-cierre de una renovación entierra un otorgamiento sin asentar (regresión que destapa el barrido E-GG-375)
+- **Caso (doble auditoría §6 de E-GG-375, agente C — latente, no disparado aún):** el gate `sin_otorg`
+  de `agente_cierre_detectar` (mig 0597) sólo verifica que la ficha TENGA matrícula+legajo. En una
+  RENOVACIÓN la ficha ya los trae del ciclo previo → `sin_otorg=FALSE` → el agente auto-cierra aunque
+  exista un aporte `gestor_avance` PENDIENTE con `otorgamiento->'propuesto'` (el NUEVO vencimiento) sin
+  asentar. Sólo `publicar` asienta el otorgamiento en la ficha (mig 0448); `interno`/`descartar`/el
+  barrido E-GG-375 NUNCA tocan la ficha. Antes de 0818 el aporte quedaba pendiente y gerencia lo
+  publicaba (asentando el nuevo vencimiento); CON 0818 el barrido lo pasaba a `interno` → el nuevo
+  vencimiento se perdía en silencio → la alarma de renovación 45/30/15 (sync 0444) quedaba en la fecha
+  vieja. (La primera matrícula ya estaba protegida: sin matrícula+legajo en la ficha → `sin_otorg=TRUE`
+  → el agente ya la bloqueaba.)
+- **Fix (mig 0819, fail-safe doble):** (a) `agente_cierre_detectar` suma el bloqueo `otorg_pendiente`
+  (`categoria IN (matricula,renovacion)` AND existe un `gestor_avance` pendiente con `otorgamiento->
+  'propuesto'` no vacío) → el trámite pasa a `reportar_revision` con motivo "publicá el aporte antes de
+  cerrar" en vez de `cerrar_limpio`; (b) `tracking_cerrar_auto` EXCLUYE del barrido los aportes con
+  propuesta de otorgamiento sin asentar (red de seguridad por si se llama el cierre bot salteando la
+  detección) → el aporte queda pendiente para que gerencia lo publique/asiente. e2e (3 sillas, control
+  cerrable): con otorgamiento pendiente la detección NO da `cerrar_limpio` y lista `otorgamiento_pendiente`;
+  al publicar el aporte → `cerrar_limpio`; el barrido deja pendiente el aporte con otorgamiento y barre
+  el plano. La UI de gerencia (`AgenteCierrePage`) ya lo surfacea: cuenta por `decision` (→ "a revisar")
+  + muestra el `motivo` humano (R14).
+- **Prevención:** un gate que verifica PRESENCIA de un dato (matrícula+legajo) no equivale a verificar
+  su VIGENCIA; cuando un barrido oculta un aporte, confirmar que el aporte no transporta un dato de
+  negocio aún-no-asentado (otorgamiento, vencimiento). §6-a fan-out + consistencia.
+- **Fecha / módulo:** 2026-12-30 · DGG-294 p2 · mig 0819 · `agente_cierre_detectar` + `tracking_cerrar_auto`.
+
+### E-GG-377 · La campanita "aporte de gestoría PENDIENTE" no la retracta ningún camino de moderación
+- **Caso (doble auditoría §6 de E-GG-375, agentes A #12 / C #4 — pre-existente):** al entrar un aporte
+  de gestoría, el trigger AFTER INSERT `tracking_linea_on_insert` crea una notificación
+  `notificaciones_internas tipo='tracking_gestor_avance'` ("Aporte de gestoría PENDIENTE de revisión")
+  para todos los gerentes (vía `notify_all_gerentes`/`notif_emitir`). NINGÚN camino de moderación la
+  retractaba — ni el `interno`/`descartar`/`publicar` manual (`tracking_moderar_gestor_avance`) ni el
+  barrido E-GG-375. Quedaban 42 campanitas sin leer apuntando a trámites ya cerrados/moderados → "la
+  novedad desaparece en la cola y el banner pero NO en la campanita". No es regresión de 0818 (el manual
+  tenía el mismo hueco), pero el chunk lo toca de cerca → se salda (premisa #0).
+- **Fix (mig 0819):** UN trigger `AFTER UPDATE OF moderacion_estado ON tracking_lineas` (función
+  `private.tracking_gestor_avance_notif_resolver`, SECURITY DEFINER — R17, escribe en RLS) con `WHEN
+  (OLD.moderacion_estado='pendiente' AND NEW.moderacion_estado IS DISTINCT FROM 'pendiente' AND
+  NEW.categoria='gestor_avance')` que marca `leido_at`+`archivado_at` de la campanita de esa línea
+  (match por `payload->>'linea_id' = NEW.id::text`). Cubre TODAS las vías (barrido del agente,
+  moderación manual, futura) con una sola pieza. + backfill de las 42 colgadas. e2e: la campanita se
+  resuelve al barrer (sweep) y al moderar manual; una línea que sigue pendiente NO se resuelve.
+- **Prevención:** al crear una notificación-TODO ("X pendiente"), definir desde el día 1 quién/qué la
+  RESUELVE en todas las transiciones de salida; un AFTER INSERT sin su contraparte de resolución deja
+  badges colgados. §6-a/§6-e.
+- **Fecha / módulo:** 2026-12-30 · DGG-294 p2 · mig 0819 · trigger `trg_tracking_gestor_avance_notif_resolver`.

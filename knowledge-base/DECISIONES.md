@@ -10351,3 +10351,33 @@ guardado vacío · E-GG-368 borrar stale + launcher vacío tras borrado) + 1 doc
    matrículas (migs 0479/0499). Decisión de Pablo (2026-12-24): NO se vincula ni sincroniza con el
    tabulador. Si en el futuro un curso debiera compartir precio con un servicio del catálogo, se
    re-evalúa con un vínculo explícito. Cierra el flag de `project_pricing_tabulador`.
+
+## DGG-294 — el agente de cierre deja internos los aportes de gestoría pendientes (2026-12-30)
+Pedido de Pablo: cuando los agentes automáticos cierran un trámite (verificación TRAMIX
+independiente), los avisos de gestoría que quedaron pendientes de moderación AL momento del cierre
+deben catalogarse automáticamente como INTERNOS, de modo que la única traza pública sea el texto de
+cierre que el agente publica al cliente y la moderación pendiente desaparezca de la cola/banner.
+1. **Barrido en el cierre automático, no en el manual (mig 0818).** `tracking_cerrar_auto` (sólo el
+   bot) barre los `gestor_avance` pendientes del trámite a `interno`. El cierre manual
+   (`tracking_cerrar`) NO barre: el gerente que cierra desde el detalle VE el aporte inline y decide.
+   Aporte POST-cierre intacto (puede contradecir; debe surgir). Backfill de los 2 huérfanos existentes.
+2. **Doble auditoría §6 (3 agentes REVISAR + EJERCITAR e2e) destapó dos hallazgos, saldados in-chunk
+   (mig 0819):**
+   - **E-GG-376 (crítico, regresión latente del propio barrido):** una RENOVACIÓN con un aporte
+     pendiente que trae una PROPUESTA DE OTORGAMIENTO sin asentar podía auto-cerrarse y perder el nuevo
+     vencimiento (el gate `sin_otorg` sólo mira presencia de matrícula+legajo, no vigencia). Fix doble:
+     bloqueo `otorg_pendiente` en `agente_cierre_detectar` (no auto-cierra; "publicá el aporte antes de
+     cerrar") + red de seguridad en el barrido (excluye aportes con otorgamiento sin asentar).
+   - **E-GG-377 (coherencia §6-a, pre-existente):** la campanita `tracking_gestor_avance` no la
+     retractaba ningún camino de moderación (42 colgadas). Fix: un trigger AFTER UPDATE que la resuelve
+     al salir cualquier aporte de `pendiente` (cubre barrido + moderación manual + futura) + backfill.
+3. **Sin cambios de frontend.** La cola (`tracking_moderacion_pendientes`), el banner
+   (`AportesGestoriaWidget`) y el banner inline del detalle ya filtran `pendiente` → se vacían solos; la
+   campanita se resuelve server-side; el panel del agente (`AgenteCierrePage`) ya surfacea el nuevo
+   caso por `decision`/`motivo` (R14). Sin schema nuevo → sin regen de types.
+
+**Cierre §6 (ineludible):** doble auditoría = 3 agentes REVISAR (A fan-out de consumidores · B
+fidelidad+seguridad+R16/R17 · C coherencia+bordes) + EJERCITAR e2e `BEGIN/synthetic/PERFORM/verificar/
+ROLLBACK` (bloqueo de detección con control cerrable, red de seguridad del barrido, trigger de campanita
+por barrido y por moderación manual). R16 (0 overloads) / R17 (trigger SECDEF) / R18 (e2e real) limpios;
+texto cliente-facing con acentos verificado en vivo (parity repo↔prod). Build limpio. Migs 0818+0819.
