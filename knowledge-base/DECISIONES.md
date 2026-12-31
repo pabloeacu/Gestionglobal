@@ -10590,3 +10590,34 @@ avisa).
 - **Cierre §6:** build limpio · R16 (0 overloads) · R18 e2e real (sobre-pago bloqueado 22023 · pago exacto
   → 'pagada' · devengado intacto · rollback) · 3 agentes REVISAR (SQL correcto / 0-regresión / UI sin
   divergencia, todos verdes) · 0 `anon EXECUTE` residual.
+
+## DGG-295 · Rediseño conceptual — Fase 3 (resumen de cuenta "por ejercicio", aditivo)
+**Fecha:** 2026-12-31 (E-GG-393, frontend-only, SIN migración, 100% reversible). Pablo eligió
+explícito, entre tres formas posibles, la **opción A (aditiva)**: mantener el resumen de cuenta
+del partner (`SabanaPartner.tsx`, COMPARTIDO gerencia↔portal) TAL CUAL —KPIs all-time + extracto
+cronológico— y SUMAR encima un modo opcional "Por ejercicio" (toggle; default = Cronológica, así
+no cambia lo que ya ven gerencia y JL). Se descartó repivotar la vista primaria (opción B) y
+diferir (opción C).
+- **Por qué frontend-only y NO tocar `partner_sabana`:** la RPC es la fuente SAGRADA del devengado
+  (consumida por gerencia, portal, PDF y XLS). El plan original contemplaba un "bucket tag" en el
+  RETURNS TABLE (DROP+CREATE por R16), pero agrupar en el FRONTEND —derivando los buckets de los
+  períodos de rendición que el componente ya puede traer (`listRendiciones` en gerencia /
+  `partner_mis_rendiciones` en portal)— logra el MISMO alcance (ambas sillas, exports incluidos,
+  porque el componente es uno solo) con blast-radius cero sobre la RPC. Elección alineada con la
+  condición dura de Pablo ("nada de lo que exista se rompa").
+- **Modelo:** helper puro `lib/sabanaEjercicios.ts` (`buildEjercicios`) reparte las líneas del
+  extracto (ASC, con saldo corrido global) en ejercicios por período de rendición; lo posterior al
+  último período cae en "período en curso". Subtotales ingresos/egresos/neto + arrastre→saldo por
+  ejercicio, secciones colapsables (más-nuevo abierto por default). 100% derivado — no toca datos
+  ni el devengado.
+- **Decisión: el agrupado es vista de HISTORIA COMPLETA.** Se ofrece sólo SIN filtro de fechas
+  (`!desde && !hasta`); con filtro activo → cronológica. Razón: un filtro puede dejar un ejercicio
+  PARCIAL y romper la coherencia "Neto = Saldo − Arrastre" (el saldo corrido del RPC salta sobre
+  las filas ocultas). Ver E-GG-393.
+- **Decisión: bucketing por cota superior (`hasta ≥ fecha`), `desde` ignorado a propósito** → sin
+  movimientos huérfanos en bordes/gaps; aritmética verificada exacta. Etiqueta laxa en bordes
+  (benigno para rendiciones consecutivas). Ver E-GG-393.
+- **Cierre §6:** build limpio + tsc 0 · EJERCITAR e2e del helper (partición exacta, reconciliación
+  con KPIs, arrastre continuo, bordes) · 3 agentes REVISAR verdes (cronológica byte-idéntica vía
+  git diff / 0 GAP de correctness / portal-parity + fetch no-fatal). a11y saldada (header `<button>`
+  con `aria-expanded`+teclado, toggle `aria-pressed`).

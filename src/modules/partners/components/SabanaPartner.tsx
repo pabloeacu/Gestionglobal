@@ -7,7 +7,7 @@
 // la PARTICIPACIÓN; el total de la operación + total/saldo del comprobante son
 // informativos. Chip total/parcial = relación saldo del comprobante ↔ operación.
 import { useEffect, useMemo, useState } from 'react';
-import { Paperclip, Download, Loader2 } from 'lucide-react';
+import { Paperclip, Download, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
 import { Field, Input, Skeleton } from '@/components/common';
 import { ExportButtons } from '@/components/reports/ExportButtons';
 import { generateReportPdf } from '@/lib/reportPdf';
@@ -19,11 +19,21 @@ import {
   fetchPartnerSabana,
   fetchAdjuntosMovimiento,
   urlAdjuntoMovimientoPartner,
+  listRendiciones,
+  fetchPartnerMisRendiciones,
+  RENDICION_ESTADO_LABEL,
+  RENDICION_ESTADO_BADGE,
   fmtMoneda,
   fmtPct,
   type SabanaLinea,
   type SabanaAdjunto,
+  type RendicionEstado,
 } from '@/services/api/partners';
+import {
+  buildEjercicios,
+  type EjercicioBucket,
+  type PeriodoRendicion,
+} from '@/modules/partners/lib/sabanaEjercicios';
 import { humanizeError } from '@/lib/errors';
 
 function signed(l: SabanaLinea): number {
@@ -48,6 +58,12 @@ export function SabanaPartner({
   const [loading, setLoading] = useState(true);
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
+  // DGG-295 Fase 3 (aditivo) · períodos de rendición para agrupar por ejercicio.
+  // La vista cronológica (default) NO depende de esto: si falla la carga, el toggle
+  // simplemente no aparece y todo sigue exactamente igual que antes.
+  const [periodos, setPeriodos] = useState<PeriodoRendicion[]>([]);
+  const [vista, setVista] = useState<'cronologica' | 'ejercicio'>('cronologica');
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   async function load() {
     setLoading(true);
@@ -71,6 +87,30 @@ export function SabanaPartner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partnerId, desde, hasta]);
 
+  // Períodos de rendición (una sola vez por partner; NO re-fetch al filtrar fechas).
+  // No-fatal y silencioso: la sábana no se toca si esto falla.
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      const r = partnerId
+        ? await listRendiciones({ partnerId, limit: 500 })
+        : await fetchPartnerMisRendiciones();
+      if (!vivo || !r.ok) return;
+      const ps: PeriodoRendicion[] = r.data
+        .filter((x) => x.estado !== 'cancelada')
+        .map((x) => ({
+          id: x.id,
+          desde: x.periodo_desde,
+          hasta: x.periodo_hasta,
+          estado: x.estado,
+        }));
+      setPeriodos(ps);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [partnerId]);
+
   const kpis = useMemo(() => {
     let ing = 0;
     let egr = 0;
@@ -89,6 +129,37 @@ export function SabanaPartner({
   // ASC (el saldo corrido por fila se computa con window function en ese orden y los
   // KPIs leen lineas[length-1]); acá sólo se invierte la COPIA para pintar/exportar.
   const displayLineas = useMemo(() => [...lineas].reverse(), [lineas]);
+
+  // DGG-295 Fase 3 · buckets por ejercicio (derivado; no toca la sábana). Se calcula
+  // sobre las MISMAS líneas que ya están en memoria (incluido el filtro de fechas vigente).
+  const ejercicios = useMemo(
+    () => buildEjercicios(lineas, periodos),
+    [lineas, periodos],
+  );
+  const ejerciciosDisplay = useMemo(() => [...ejercicios].reverse(), [ejercicios]);
+  // La vista "Por ejercicio" es de HISTORIA COMPLETA: con un filtro de fechas activo un
+  // ejercicio puede quedar parcial (filas ocultas a mitad de período) y entonces
+  // "Neto" ≠ "Saldo − Arrastre" (el saldo corrido del RPC salta sobre lo oculto). Por eso
+  // sólo se ofrece el agrupado SIN filtro de fechas (§6 C#14); con filtro → cronológica.
+  const puedeAgrupar =
+    periodos.length > 0 && ejercicios.length > 0 && !desde && !hasta;
+
+  // Al cambiar el set de ejercicios, abrir por defecto el más nuevo (período en curso o
+  // la última rendición); el resto colapsado. El usuario puede togglear después.
+  const ejerciciosKey = ejerciciosDisplay.map((e) => e.key).join('|');
+  useEffect(() => {
+    const first = ejerciciosDisplay[0];
+    setExpanded(first ? new Set([first.key]) : new Set());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ejerciciosKey]);
+
+  const toggleEjercicio = (key: string): void =>
+    setExpanded((prev) => {
+      const n = new Set(prev);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
 
   const periodoLabel = useMemo(() => {
     if (desde && hasta) return `${formatDateShort(desde)} a ${formatDateShort(hasta)}`;
@@ -189,6 +260,38 @@ export function SabanaPartner({
               Limpiar
             </button>
           )}
+          {/* DGG-295 Fase 3 · toggle de vista (sólo si hay rendiciones). Default: Cronológica
+              → no cambia lo que ya ven gerencia y JL. */}
+          {puedeAgrupar && (
+            <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs">
+              <button
+                type="button"
+                aria-pressed={vista === 'cronologica'}
+                onClick={() => setVista('cronologica')}
+                className={cn(
+                  'px-3 py-2 font-medium transition',
+                  vista === 'cronologica'
+                    ? 'bg-brand-cyan text-white'
+                    : 'text-brand-muted hover:bg-brand-zebra',
+                )}
+              >
+                Cronológica
+              </button>
+              <button
+                type="button"
+                aria-pressed={vista === 'ejercicio'}
+                onClick={() => setVista('ejercicio')}
+                className={cn(
+                  'px-3 py-2 font-medium transition',
+                  vista === 'ejercicio'
+                    ? 'bg-brand-cyan text-white'
+                    : 'text-brand-muted hover:bg-brand-zebra',
+                )}
+              >
+                Por ejercicio
+              </button>
+            </div>
+          )}
         </div>
         <ExportButtons onExportPdf={onExportPdf} onExportXls={onExportXls} disabled={lineas.length === 0} />
       </div>
@@ -217,67 +320,30 @@ export function SabanaPartner({
                 <th className="px-3 py-2.5 text-right">Saldo</th>
               </tr>
             </thead>
-            <tbody>
-              {displayLineas.map((l, idx) => (
-                <tr key={idx} className="border-b border-slate-50 hover:bg-brand-zebra/30">
-                  <td className="px-3 py-2.5 tabular text-xs text-brand-muted whitespace-nowrap">
-                    {formatDateShort(l.fecha)}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <span className="text-brand-ink">{l.descripcion}</span>
-                    {l.cliente_nombre && (
-                      <span className="block text-[11px] text-brand-muted">{l.cliente_nombre}</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-center">
-                    {l.adjuntos_count > 0 && l.movimiento_id ? (
-                      <AdjuntoClip movimientoId={l.movimiento_id} count={l.adjuntos_count} />
-                    ) : (
-                      <span className="text-slate-300">—</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    {l.comprobante_label ? (
-                      <>
-                        <span className="font-mono text-xs text-brand-ink">{l.comprobante_label}</span>
-                        <span className="block text-[11px] text-brand-muted">
-                          Total {fmtMoneda(l.comprobante_total)} · Saldo {fmtMoneda(l.comprobante_saldo)}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-brand-muted">—</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular">{fmtMoneda(l.operacion_monto)}</td>
-                  <td className="px-3 py-2.5 text-center">
-                    <span
-                      className={cn(
-                        'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
-                        chipSettled(l.chip)
-                          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200'
-                          : l.chip === 'impago'
-                            ? 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200'
-                            : 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200',
-                      )}
-                    >
-                      {chipLabel(l.chip)}
-                    </span>
-                  </td>
-                  <td
-                    className={cn(
-                      'px-3 py-2.5 text-right tabular font-semibold',
-                      l.tipo === 'ingreso' ? 'text-emerald-700' : 'text-rose-700',
-                    )}
-                  >
-                    {l.tipo === 'egreso' ? '-' : '+'}
-                    {fmtMoneda(l.participacion_monto)}
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular font-semibold text-brand-ink">
-                    {fmtMoneda(l.saldo_participacion)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+            {vista === 'cronologica' || !puedeAgrupar ? (
+              <tbody>
+                {displayLineas.map((l, idx) => (
+                  <SabanaRow key={idx} l={l} />
+                ))}
+              </tbody>
+            ) : (
+              ejerciciosDisplay.map((e) => {
+                const abierto = expanded.has(e.key);
+                return (
+                  <tbody key={e.key} className="border-b border-slate-100">
+                    <EjercicioHeaderRow
+                      e={e}
+                      abierto={abierto}
+                      onToggle={() => toggleEjercicio(e.key)}
+                    />
+                    {abierto &&
+                      [...e.lineas]
+                        .reverse()
+                        .map((l, idx) => <SabanaRow key={idx} l={l} />)}
+                  </tbody>
+                );
+              })
+            )}
           </table>
         )}
       </div>
@@ -287,6 +353,145 @@ export function SabanaPartner({
         aún no está saldado por completo.
       </p>
     </div>
+  );
+}
+
+// Fila del extracto — COMPARTIDA por la vista cronológica y la agrupada por ejercicio
+// (una sola fuente de verdad del render de fila → nunca divergen).
+function SabanaRow({ l }: { l: SabanaLinea }) {
+  return (
+    <tr className="border-b border-slate-50 hover:bg-brand-zebra/30">
+      <td className="px-3 py-2.5 tabular text-xs text-brand-muted whitespace-nowrap">
+        {formatDateShort(l.fecha)}
+      </td>
+      <td className="px-3 py-2.5">
+        <span className="text-brand-ink">{l.descripcion}</span>
+        {l.cliente_nombre && (
+          <span className="block text-[11px] text-brand-muted">{l.cliente_nombre}</span>
+        )}
+      </td>
+      <td className="px-3 py-2.5 text-center">
+        {l.adjuntos_count > 0 && l.movimiento_id ? (
+          <AdjuntoClip movimientoId={l.movimiento_id} count={l.adjuntos_count} />
+        ) : (
+          <span className="text-slate-300">—</span>
+        )}
+      </td>
+      <td className="px-3 py-2.5">
+        {l.comprobante_label ? (
+          <>
+            <span className="font-mono text-xs text-brand-ink">{l.comprobante_label}</span>
+            <span className="block text-[11px] text-brand-muted">
+              Total {fmtMoneda(l.comprobante_total)} · Saldo {fmtMoneda(l.comprobante_saldo)}
+            </span>
+          </>
+        ) : (
+          <span className="text-brand-muted">—</span>
+        )}
+      </td>
+      <td className="px-3 py-2.5 text-right tabular">{fmtMoneda(l.operacion_monto)}</td>
+      <td className="px-3 py-2.5 text-center">
+        <span
+          className={cn(
+            'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+            chipSettled(l.chip)
+              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200'
+              : l.chip === 'impago'
+                ? 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200'
+                : 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200',
+          )}
+        >
+          {chipLabel(l.chip)}
+        </span>
+      </td>
+      <td
+        className={cn(
+          'px-3 py-2.5 text-right tabular font-semibold',
+          l.tipo === 'ingreso' ? 'text-emerald-700' : 'text-rose-700',
+        )}
+      >
+        {l.tipo === 'egreso' ? '-' : '+'}
+        {fmtMoneda(l.participacion_monto)}
+      </td>
+      <td className="px-3 py-2.5 text-right tabular font-semibold text-brand-ink">
+        {fmtMoneda(l.saldo_participacion)}
+      </td>
+    </tr>
+  );
+}
+
+// DGG-295 Fase 3 · encabezado colapsable de un ejercicio (período de rendición o
+// "período en curso"), con subtotales derivados (ingresos/egresos/neto) y arrastre→saldo.
+function EjercicioHeaderRow({
+  e,
+  abierto,
+  onToggle,
+}: {
+  e: EjercicioBucket;
+  abierto: boolean;
+  onToggle: () => void;
+}) {
+  const titulo = e.esCurso
+    ? 'Período en curso'
+    : e.desde && e.hasta
+      ? `${formatDateShort(e.desde)} – ${formatDateShort(e.hasta)}`
+      : 'Ejercicio';
+  // Fallback defensivo (§6 C#16): si llegara un estado fuera del enum, mostramos el string
+  // crudo y un badge neutro en vez de "undefined".
+  const est = e.estado as RendicionEstado | '';
+  const estadoLabel = e.esCurso
+    ? 'En curso'
+    : (RENDICION_ESTADO_LABEL[est as RendicionEstado] ?? e.estado ?? '—');
+  const badgeNeutro = 'border-slate-200 bg-slate-100 text-slate-600';
+  const estadoBadge = e.esCurso
+    ? badgeNeutro
+    : (RENDICION_ESTADO_BADGE[est as RendicionEstado] ?? badgeNeutro);
+  return (
+    <tr className="border-b border-slate-100 bg-brand-zebra/50">
+      <td colSpan={8} className="p-0">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={abierto}
+          className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-2.5 text-left transition hover:bg-brand-zebra focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-cyan"
+        >
+          <span className="flex items-center gap-2">
+            {abierto ? (
+              <ChevronDown size={15} className="text-brand-muted" />
+            ) : (
+              <ChevronRight size={15} className="text-brand-muted" />
+            )}
+            <span className="font-display text-sm font-semibold uppercase tracking-wide text-brand-ink">
+              {titulo}
+            </span>
+            <span
+              className={cn(
+                'inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                estadoBadge,
+              )}
+            >
+              {estadoLabel}
+            </span>
+            <span className="text-[11px] text-brand-muted">
+              {e.lineas.length} mov.
+            </span>
+          </span>
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] tabular">
+            <span className="text-emerald-700">+ {fmtMoneda(e.ingresos)}</span>
+            <span className="text-rose-700">− {fmtMoneda(e.egresos)}</span>
+            <span className="font-semibold text-brand-ink">
+              Neto {fmtMoneda(e.neto)}
+            </span>
+            <span className="text-brand-muted">
+              Arrastre {fmtMoneda(e.saldoInicial)} →{' '}
+              <span className="font-semibold text-brand-ink">
+                {fmtMoneda(e.saldoFinal)}
+              </span>
+            </span>
+          </span>
+        </button>
+      </td>
+    </tr>
   );
 }
 

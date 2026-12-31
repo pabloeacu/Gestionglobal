@@ -9107,3 +9107,38 @@ moderar→gestoria · borrar→origen+usuario NULL.
   → 'pagada' · devengado intacto · rollback) · §6 3 agentes REVISAR (SQL correcto / 0-regresión / UI sin
   divergencia) · 0 `anon EXECUTE` residual en el módulo.
 - **Fecha / módulo:** 2026-12-31 · partners / liquidación de rendición (DGG-295 Fase 2).
+
+## E-GG-393 · Resumen de cuenta del partner "por ejercicio" (DGG-295 Fase 3) — near-miss de §6: agrupar sobre datos filtrados rompía "Neto = Saldo − Arrastre"
+- **Qué es:** Fase 3 agrega, de forma 100% ADITIVA y frontend-only (SIN tocar la RPC sagrada
+  `partner_sabana` ni el devengado), una vista opcional "Por ejercicio" en el componente
+  COMPARTIDO gerencia↔portal `SabanaPartner.tsx`: agrupa el extracto por período de rendición
+  (helper puro `lib/sabanaEjercicios.ts` → `buildEjercicios`), con subtotales ingresos/egresos/neto
+  + arrastre colapsable y "período en curso" arriba. Pablo eligió explícito la opción A (aditiva:
+  no cambia la vista cronológica default, se suma como toggle). Toggle default = Cronológica.
+- **Near-miss detectado en §6 (C#14), fixeado ANTES de shippear:** la vista agrupada usaba las
+  MISMAS líneas en memoria, incluido el filtro de fechas `desde/hasta`. Como `partner_sabana`
+  corre la window del saldo corrido ANTES del `WHERE fecha BETWEEN` (verificado en la RPC), el
+  `saldo_participacion` de cada fila es el saldo GLOBAL aun con filtro — pero si el filtro oculta
+  filas a mitad de un período, el bucket queda PARCIAL: `Neto` (suma de las filas visibles) deja
+  de coincidir con `saldoFinal − saldoInicial` (que salta sobre lo oculto) → el header mostraría
+  "Neto X · Arrastre A → Saldo B" con B ≠ A+X (incoherencia contable visible).
+- **Fix:** la vista "Por ejercicio" es de HISTORIA COMPLETA → se habilita sólo SIN filtro de
+  fechas (`puedeAgrupar += !desde && !hasta`); con filtro activo el toggle desaparece y queda la
+  cronológica. Conceptualmente correcto (agrupar por ejercicio ⊥ zoom ad-hoc por rango).
+- **Otros hallazgos §6 saldados in-chunk:** (A#12/#13) a11y — el header colapsable pasó a ser un
+  `<button>` real con `aria-expanded` + foco visible (teclado), y el toggle lleva `aria-pressed`
+  (lo pide la skill UI: AA + navegación por teclado); (C#16) fallback defensivo de label/badge si
+  llegara un estado fuera del enum (antes "undefined"); (B#7) comentario "exacto" → "coincide al
+  centavo" (la igualdad es a 2 decimales vía `fmtMoneda`, no bit-a-bit IEEE754).
+- **Decisión intencional documentada (DUDA #6, las 3 auditorías):** el bucketing asigna por cota
+  SUPERIOR (`hasta ≥ fecha`), ignorando `desde` a propósito → una línea anterior al 1er período
+  cae en él (apertura) y una en un hueco entre períodos cae en el siguiente, sin huérfanos. La
+  **aritmética CIERRA EXACTO** en todos los casos (orden global ASC por fecha + índice de bucket
+  monótono ⇒ tramos contiguos del saldo corrido; probado e2e con datos de borde). Lo único laxo es
+  la ETIQUETA del período en esos bordes, que no se dispara con rendiciones consecutivas (FunPlata
+  arranca 2026-07-01).
+- **Verificación:** build limpio + `tsc` exit 0 · EJERCITAR e2e del helper (partición exacta, sin
+  drop/dup; Σingresos/Σegresos/Σnetos == KPIs all-time; arrastre continuo; neto==fin−ini; bordes
+  vacíos) · 3 agentes §6 REVISAR verdes (no-regresión byte-idéntica de la cronológica vía git diff /
+  correctness sin GAP / portal-parity + fetch no-fatal). Sin migración (reversible).
+- **Fecha / módulo:** 2026-12-31 · partners / resumen de cuenta del partner (DGG-295 Fase 3).
