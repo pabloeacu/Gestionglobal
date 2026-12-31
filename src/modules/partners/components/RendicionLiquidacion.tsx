@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   ExternalLink,
   Loader2,
+  Link2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from '@/lib/toast';
@@ -35,6 +36,8 @@ import {
   registrarPago,
   revertirPago,
   reabrirRendicion,
+  getEgresosVinculables,
+  linkearPagoExistente,
   fmtMoneda,
   RENDICION_ESTADO_BADGE,
   RENDICION_ESTADO_LABEL,
@@ -44,6 +47,7 @@ import {
   type ConceptoTipo,
   type FlujoPago,
   type RendicionEstado,
+  type EgresoVinculable,
   type PartnerRendicionRow,
   type PartnerRow,
 } from '@/services/api/partners';
@@ -99,6 +103,8 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
 
   const [editConcepto, setEditConcepto] = useState<RendicionConcepto | 'nuevo' | null>(null);
   const [pagoConcepto, setPagoConcepto] = useState<RendicionConcepto | null>(null);
+  const [vinculables, setVinculables] = useState<EgresoVinculable[]>([]);
+  const [showVincular, setShowVincular] = useState(false);
 
   const estado = rendicion.estado as RendicionEstado;
   const cajaPartner = useMemo(
@@ -108,13 +114,17 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
 
   const reload = useCallback(async () => {
     setLoading(true);
-    const [resLiq, resCajas] = await Promise.all([
+    const [resLiq, resCajas, resVinc] = await Promise.all([
       getLiquidacion(rendicion.id),
       getCajasConSaldo(),
+      getEgresosVinculables(rendicion.id),
     ]);
     setLoading(false);
     if (resLiq.ok) setLiq(resLiq.data);
+    else toast.error(`No se pudo cargar la liquidación: ${humanizeError(resLiq.error)}`);
     if (resCajas.ok) setCajas(resCajas.data);
+    if (resVinc.ok) setVinculables(resVinc.data);
+    else setVinculables([]);
   }, [rendicion.id]);
 
   useEffect(() => {
@@ -136,6 +146,18 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
   const pendiente = Math.max(totalConceptos - totalPagado, 0);
   const conceptos = liq?.conceptos ?? [];
   const pagos = liq?.pagos ?? [];
+  const vinculablesTotal = useMemo(
+    () => vinculables.reduce((a, e) => a + e.monto, 0),
+    [vinculables],
+  );
+  // Guardrail anti doble-pago (E-GG-381): hay egresos reales en la caja sin vincular
+  // y todavía queda pendiente → la liquidación pudo pagarse por fuera. Avisar.
+  const mostrarGuardrail =
+    conceptos.length > 0 &&
+    pendiente > 0.005 &&
+    vinculables.length > 0 &&
+    estado !== 'cancelada' &&
+    estado !== 'borrador';
 
   async function doChanged() {
     await reload();
@@ -174,10 +196,17 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
   }
 
   async function onRevertir(p: RendicionPago) {
+    // Un pago VINCULADO sólo se desvincula (el egreso real queda intacto en la caja).
     const ok = await confirm({
-      title: 'Revertir pago',
-      message: `¿Revertir el pago de ${fmtMoneda(p.monto)}? Se anulará el movimiento en la caja y el saldo se recompone.`,
-      confirmLabel: 'Revertir',
+      title: p.es_vinculado ? 'Desvincular egreso' : 'Revertir pago',
+      message: p.es_vinculado
+        ? `¿Desvincular el egreso de ${fmtMoneda(
+            p.monto,
+          )}? El movimiento real queda en la caja; sólo se quita de esta liquidación.`
+        : `¿Revertir el pago de ${fmtMoneda(
+            p.monto,
+          )}? Se anulará el movimiento en la caja y el saldo se recompone.`,
+      confirmLabel: p.es_vinculado ? 'Desvincular' : 'Revertir',
       danger: true,
     });
     if (!ok) return;
@@ -188,7 +217,7 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
       toast.error(humanizeError(res.error));
       return;
     }
-    toast.success('Pago revertido');
+    toast.success(p.es_vinculado ? 'Egreso desvinculado' : 'Pago revertido');
     void doChanged();
   }
 
@@ -284,6 +313,30 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
         </div>
       )}
 
+      {mostrarGuardrail && (
+        <div className="flex flex-wrap items-start gap-3 border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-900">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">
+              Hay {vinculables.length} egreso{vinculables.length > 1 ? 's' : ''} en la caja del
+              partner sin vincular ({fmtMoneda(vinculablesTotal)}).
+            </p>
+            <p className="mt-0.5 text-amber-800">
+              Si esta liquidación ya se pagó por fuera, <b>vinculá</b> esos egresos en vez de
+              registrar un pago nuevo — así no duplicás la salida de caja.
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            className="!border-amber-300 !text-amber-900"
+            onClick={() => setShowVincular(true)}
+            disabled={busy}
+          >
+            <Link2 size={14} /> Ver y vincular
+          </Button>
+        </div>
+      )}
+
       {loading ? (
         <div className="grid place-items-center py-10 text-brand-muted">
           <Loader2 size={18} className="animate-spin" />
@@ -362,16 +415,18 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          {estado !== 'cancelada' && pend > 0.005 && !sinCaja && (
-                            <Button
-                              variant="ghost"
-                              className="!px-2 !py-1 text-xs"
-                              onClick={() => setPagoConcepto(c)}
-                              disabled={busy}
-                            >
-                              <Banknote size={13} /> Pagar
-                            </Button>
-                          )}
+                          {(estado === 'cerrada' || estado === 'pagada_parcial') &&
+                            pend > 0.005 &&
+                            !sinCaja && (
+                              <Button
+                                variant="ghost"
+                                className="!px-2 !py-1 text-xs"
+                                onClick={() => setPagoConcepto(c)}
+                                disabled={busy}
+                              >
+                                <Banknote size={13} /> Pagar
+                              </Button>
+                            )}
                           {estado !== 'cancelada' && (
                             <>
                               <button
@@ -429,12 +484,14 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
                       </td>
                       <td className="px-4 py-2.5">
                         <span className="inline-flex items-center gap-1 text-xs text-brand-muted">
-                          {p.flujo === 'transferencia_entre_cuentas' ? (
+                          {p.es_vinculado ? (
+                            <Link2 size={12} />
+                          ) : p.flujo === 'transferencia_entre_cuentas' ? (
                             <ArrowLeftRight size={12} />
                           ) : (
                             <Banknote size={12} />
                           )}
-                          {FLUJO_LABEL[p.flujo]}
+                          {p.es_vinculado ? 'Egreso vinculado' : FLUJO_LABEL[p.flujo]}
                         </span>
                       </td>
                       <td
@@ -473,7 +530,7 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
                               onClick={() => void onRevertir(p)}
                               disabled={busy}
                             >
-                              <Undo2 size={12} /> Revertir
+                              <Undo2 size={12} /> {p.es_vinculado ? 'Desvincular' : 'Revertir'}
                             </button>
                           )}
                         </div>
@@ -513,6 +570,17 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
             void doChanged();
           }}
           onAlert={(m) => void alert({ title: 'No se pudo registrar', message: m })}
+        />
+      )}
+      {showVincular && (
+        <VincularModal
+          rendicionId={rendicion.id}
+          vinculables={vinculables}
+          conceptos={conceptos}
+          pagadoPorConcepto={pagadoPorConcepto}
+          onClose={() => setShowVincular(false)}
+          onChanged={() => void doChanged()}
+          onAlert={(m) => void alert({ title: 'No se pudo vincular', message: m })}
         />
       )}
     </section>
@@ -835,6 +903,143 @@ function PagoModal({
             </p>
           )}
         </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ── Modal de vincular egresos YA asentados (anti doble-pago, E-GG-381) ───────
+function VincularModal({
+  rendicionId,
+  vinculables,
+  conceptos,
+  pagadoPorConcepto,
+  onClose,
+  onChanged,
+  onAlert,
+}: {
+  rendicionId: string;
+  vinculables: EgresoVinculable[];
+  conceptos: RendicionConcepto[];
+  pagadoPorConcepto: Map<string, number>;
+  onClose: () => void;
+  onChanged: () => void;
+  onAlert: (m: string) => void;
+}) {
+  const pendienteDe = (c: RendicionConcepto) =>
+    Math.max(c.monto - (pagadoPorConcepto.get(c.id) ?? 0), 0);
+  const disponibles = conceptos.filter((c) => pendienteDe(c) > 0.005);
+
+  const sugerido = useCallback(
+    (e: EgresoVinculable): string => {
+      const exacto = disponibles.find((c) => Math.abs(pendienteDe(c) - e.monto) < 0.005);
+      return exacto?.id ?? disponibles[0]?.id ?? '';
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [disponibles],
+  );
+
+  const [sel, setSel] = useState<Record<string, string>>({});
+  const [linkingId, setLinkingId] = useState<string | null>(null);
+
+  // Valor efectivo del select: lo elegido si sigue disponible, si no la sugerencia.
+  const valorSel = (e: EgresoVinculable): string => {
+    const elegido = sel[e.id];
+    if (elegido && disponibles.some((c) => c.id === elegido)) return elegido;
+    return sugerido(e);
+  };
+
+  async function onVincular(e: EgresoVinculable) {
+    const conceptoId = valorSel(e);
+    if (!conceptoId) {
+      toast.error('Elegí a qué concepto corresponde');
+      return;
+    }
+    setLinkingId(e.id);
+    const res = await linkearPagoExistente({ rendicionId, conceptoId, movimientoId: e.id });
+    setLinkingId(null);
+    if (!res.ok) {
+      onAlert(humanizeError(res.error));
+      return;
+    }
+    toast.success('Egreso vinculado');
+    onChanged();
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Vincular egresos ya asentados"
+      footer={
+        <div className="flex justify-end">
+          <Button variant="ghost" onClick={onClose}>
+            Cerrar
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-xs text-brand-muted">
+          Estos egresos ya salieron de la caja del partner. Vinculalos al concepto que
+          corresponde en vez de registrar un pago nuevo — así reflejás la liquidación sin
+          duplicar la salida de caja.
+        </p>
+
+        {vinculables.length === 0 ? (
+          <p className="rounded-xl bg-brand-zebra px-4 py-6 text-center text-sm text-brand-muted">
+            No quedan egresos sin vincular.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {vinculables.map((e) => (
+              <div
+                key={e.id}
+                className="rounded-xl border border-slate-200 px-3 py-2.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="line-clamp-2 text-sm text-brand-ink">
+                      {e.descripcion ?? 'Egreso'}
+                    </p>
+                    <p className="text-[11px] text-brand-muted tabular">{fmtDia(e.fecha)}</p>
+                  </div>
+                  <span className="tabular font-semibold text-rose-700 whitespace-nowrap">
+                    − {fmtMoneda(e.monto)}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-end gap-2">
+                  <Field label="Imputar al concepto" className="flex-1">
+                    <Select
+                      value={valorSel(e)}
+                      onChange={(ev) => setSel((s) => ({ ...s, [e.id]: ev.target.value }))}
+                      disabled={disponibles.length === 0 || linkingId !== null}
+                    >
+                      {disponibles.length === 0 && <option value="">— sin conceptos pendientes —</option>}
+                      {disponibles.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.descripcion} (pendiente {fmtMoneda(pendienteDe(c))})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Button
+                    className="!px-3"
+                    onClick={() => void onVincular(e)}
+                    disabled={linkingId !== null || disponibles.length === 0}
+                  >
+                    {linkingId === e.id ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Link2 size={14} />
+                    )}{' '}
+                    Vincular
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </Modal>
   );

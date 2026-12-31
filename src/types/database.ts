@@ -6675,6 +6675,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           descripcion: string | null
+          es_vinculado: boolean
           estado: string
           fecha: string
           flujo: string
@@ -6695,6 +6696,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           descripcion?: string | null
+          es_vinculado?: boolean
           estado?: string
           fecha?: string
           flujo?: string
@@ -6714,6 +6716,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           descripcion?: string | null
+          es_vinculado?: boolean
           estado?: string
           fecha?: string
           flujo?: string
@@ -13171,6 +13174,18 @@ export type Database = {
       partner_rendicion_conceptos_seed: {
         Args: { p_rendicion_id: string }
         Returns: number
+      }
+      partner_rendicion_egresos_vinculables: {
+        Args: { p_rendicion_id: string }
+        Returns: Json
+      }
+      partner_rendicion_linkear_pago_existente: {
+        Args: {
+          p_concepto_id: string
+          p_movimiento_id: string
+          p_rendicion_id: string
+        }
+        Returns: string
       }
       partner_rendicion_liquidacion_get: {
         Args: { p_rendicion_id: string }

@@ -824,6 +824,8 @@ export interface RendicionPago {
   estado: 'activo' | 'revertido';
   motivo_reversion: string | null;
   revertido_at: string | null;
+  // DGG-295 F2C · true = linkea un egreso YA existente (no creó movimiento nuevo).
+  es_vinculado: boolean;
 }
 
 export interface LiquidacionData {
@@ -874,6 +876,7 @@ function mapPago(r: unknown): RendicionPago {
     estado: (o.estado as 'activo' | 'revertido') ?? 'activo',
     motivo_reversion: (o.motivo_reversion as string | null) ?? null,
     revertido_at: (o.revertido_at as string | null) ?? null,
+    es_vinculado: Boolean(o.es_vinculado),
   };
 }
 
@@ -990,6 +993,55 @@ export async function reabrirRendicion(
     return fail('PREND_REABRIR', error.message, error);
   }
   return ok(true);
+}
+
+// DGG-295 F2C · Egresos reales de la caja del partner, sin vincular, para el
+// guardrail anti doble-pago + el picker de "vincular pago existente".
+export interface EgresoVinculable {
+  id: string;
+  fecha: string;
+  monto: number;
+  descripcion: string | null;
+}
+
+export async function getEgresosVinculables(
+  rendicionId: string,
+): Promise<ApiResponse<EgresoVinculable[]>> {
+  const { data, error } = await partnerRawRpc()(
+    'partner_rendicion_egresos_vinculables',
+    { p_rendicion_id: rendicionId },
+  );
+  if (error) return fail('PREND_VINCULABLES', error.message, error);
+  const arr = (data ?? []) as unknown[];
+  return ok(
+    arr.map((r) => {
+      const o = r as Record<string, unknown>;
+      return {
+        id: String(o.id),
+        fecha: String(o.fecha ?? ''),
+        monto: Number(o.monto ?? 0),
+        descripcion: (o.descripcion as string | null) ?? null,
+      } satisfies EgresoVinculable;
+    }),
+  );
+}
+
+// Vincula un egreso YA asentado a un concepto (no crea un movimiento nuevo).
+export async function linkearPagoExistente(input: {
+  rendicionId: string;
+  conceptoId: string;
+  movimientoId: string;
+}): Promise<ApiResponse<string>> {
+  const { data, error } = await partnerRawRpc()(
+    'partner_rendicion_linkear_pago_existente',
+    {
+      p_rendicion_id: input.rendicionId,
+      p_concepto_id: input.conceptoId,
+      p_movimiento_id: input.movimientoId,
+    },
+  );
+  if (error) return fail('PREND_LINKEAR', error.message, error);
+  return ok(String(data ?? ''));
 }
 
 // ============================================================================

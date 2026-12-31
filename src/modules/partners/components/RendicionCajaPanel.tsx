@@ -124,9 +124,13 @@ export function RendicionCajaPanel({ rendicion, partner, reloadToken }: Props) {
                   foto congelada {fmtDia(rendicion.saldo_caja_snapshot_at)}
                 </p>
               </>
+            ) : rendicion.estado === 'borrador' ? (
+              <p className="mt-0.5 max-w-[11rem] text-[11px] text-brand-muted">
+                la foto del saldo se congela al cerrar la rendición
+              </p>
             ) : (
               <p className="mt-0.5 max-w-[11rem] text-[11px] text-brand-muted">
-                sin foto (la rendición se cerró antes de activar esta función)
+                sin foto (se cerró antes de activar esta función)
               </p>
             )}
           </div>
@@ -167,6 +171,11 @@ export function RendicionCajaPanel({ rendicion, partner, reloadToken }: Props) {
             <tbody>
               {rows.map((m) => {
                 const esLiq = m.rendicion_id === rendicion.id;
+                // E-GG-386: distinguir el pago activo del contra-asiento de reversión y
+                // del leg revertido, para no mostrar un pago "activo" que ya volvió.
+                const esReversion = esLiq && m.origen === 'reversion';
+                const esRevertido = esLiq && !!m.revertido_at && m.origen !== 'reversion';
+                const esLiqActivo = esLiq && !esReversion && !esRevertido;
                 const ingreso = m.signo > 0;
                 return (
                   <tr
@@ -174,7 +183,8 @@ export function RendicionCajaPanel({ rendicion, partner, reloadToken }: Props) {
                     className={cn(
                       'border-t border-slate-100',
                       cortes.has(m.id) && 'border-t-2 border-dashed border-brand-cyan/50',
-                      esLiq && 'bg-brand-cyan-pale/20',
+                      esLiqActivo && 'bg-brand-cyan-pale/20',
+                      (esReversion || esRevertido) && 'bg-slate-50',
                     )}
                   >
                     <td className="whitespace-nowrap px-4 py-2 text-xs text-brand-muted tabular">
@@ -189,9 +199,19 @@ export function RendicionCajaPanel({ rendicion, partner, reloadToken }: Props) {
                       <span className="line-clamp-1 text-brand-ink">
                         {m.descripcion ?? '—'}
                       </span>
-                      {esLiq && (
+                      {esLiqActivo && (
                         <span className="mt-0.5 inline-flex items-center rounded-full bg-brand-cyan/10 px-1.5 py-0.5 text-[9px] font-semibold text-brand-cyan">
                           Pago de esta rendición
+                        </span>
+                      )}
+                      {esReversion && (
+                        <span className="mt-0.5 inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500">
+                          Reversión de pago
+                        </span>
+                      )}
+                      {esRevertido && (
+                        <span className="mt-0.5 inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500">
+                          Pago revertido
                         </span>
                       )}
                     </td>
