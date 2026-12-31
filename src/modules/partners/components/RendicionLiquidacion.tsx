@@ -840,9 +840,18 @@ function PagoModal({
   const cajaDest = cajas.find((c) => c.caja_id === cajaDestino);
   const saldoDespues = cajaPartner.saldo - (Number.isFinite(montoNum) ? montoNum : 0);
 
+  const excedePendiente = Number.isFinite(montoNum) && montoNum > pendiente + 0.005;
+
   async function onConfirm() {
     if (!Number.isFinite(montoNum) || montoNum <= 0) {
       toast.error('Monto inválido');
+      return;
+    }
+    // F2 guardrail (espejo del server): no sobre-pagar el concepto.
+    if (excedePendiente) {
+      toast.error(
+        `El pago supera lo que falta pagar de este concepto (${fmtMoneda(pendiente)}). Subí el monto del concepto o registrá un pago menor.`,
+      );
       return;
     }
     if (esTransfer && !cajaDestino) {
@@ -882,7 +891,7 @@ function PagoModal({
           <Button variant="ghost" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>
-          <Button onClick={() => void onConfirm()} disabled={saving}>
+          <Button onClick={() => void onConfirm()} disabled={saving || excedePendiente}>
             {saving ? 'Registrando…' : 'Registrar pago'}
           </Button>
         </div>
@@ -967,6 +976,11 @@ function PagoModal({
               <span className="text-brand-muted">Ingresa a · {cajaDest.nombre}</span>
               <span className="tabular font-semibold text-emerald-700">+ {fmtMoneda(montoNum || 0)}</span>
             </div>
+          )}
+          {excedePendiente && (
+            <p className="mt-1 text-[11px] text-rose-700">
+              ⚠ Supera el pendiente del concepto ({fmtMoneda(pendiente)}). Ajustá el monto.
+            </p>
           )}
           {saldoDespues < 0 && (
             <p className="mt-1 text-[11px] text-rose-700">
@@ -1063,52 +1077,65 @@ function VincularModal({
           </p>
         ) : (
           <div className="space-y-2">
-            {vinculables.map((e) => (
-              <div
-                key={e.id}
-                className="rounded-xl border border-slate-200 px-3 py-2.5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="line-clamp-2 text-sm text-brand-ink">
-                      {e.descripcion ?? 'Egreso'}
-                    </p>
-                    <p className="text-[11px] text-brand-muted tabular">{fmtDia(e.fecha)}</p>
+            {vinculables.map((e) => {
+              // F2 guardrail (espejo del server): un egreso no puede superar el pendiente del
+              // concepto elegido (sobre-imputación). Avisar y bloquear el botón.
+              const cSel = disponibles.find((c) => c.id === valorSel(e));
+              const excede = cSel ? e.monto > pendienteDe(cSel) + 0.005 : false;
+              return (
+                <div
+                  key={e.id}
+                  className="rounded-xl border border-slate-200 px-3 py-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-sm text-brand-ink">
+                        {e.descripcion ?? 'Egreso'}
+                      </p>
+                      <p className="text-[11px] text-brand-muted tabular">{fmtDia(e.fecha)}</p>
+                    </div>
+                    <span className="tabular font-semibold text-rose-700 whitespace-nowrap">
+                      − {fmtMoneda(e.monto)}
+                    </span>
                   </div>
-                  <span className="tabular font-semibold text-rose-700 whitespace-nowrap">
-                    − {fmtMoneda(e.monto)}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-end gap-2">
-                  <Field label="Imputar al concepto" className="flex-1">
-                    <Select
-                      value={valorSel(e)}
-                      onChange={(ev) => setSel((s) => ({ ...s, [e.id]: ev.target.value }))}
-                      disabled={disponibles.length === 0 || linkingId !== null}
+                  <div className="mt-2 flex items-end gap-2">
+                    <Field label="Imputar al concepto" className="flex-1">
+                      <Select
+                        value={valorSel(e)}
+                        onChange={(ev) => setSel((s) => ({ ...s, [e.id]: ev.target.value }))}
+                        disabled={disponibles.length === 0 || linkingId !== null}
+                      >
+                        {disponibles.length === 0 && <option value="">— sin conceptos pendientes —</option>}
+                        {disponibles.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.descripcion} (pendiente {fmtMoneda(pendienteDe(c))})
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Button
+                      className="!px-3"
+                      onClick={() => void onVincular(e)}
+                      disabled={linkingId !== null || disponibles.length === 0 || excede}
                     >
-                      {disponibles.length === 0 && <option value="">— sin conceptos pendientes —</option>}
-                      {disponibles.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.descripcion} (pendiente {fmtMoneda(pendienteDe(c))})
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Button
-                    className="!px-3"
-                    onClick={() => void onVincular(e)}
-                    disabled={linkingId !== null || disponibles.length === 0}
-                  >
-                    {linkingId === e.id ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Link2 size={14} />
-                    )}{' '}
-                    Vincular
-                  </Button>
+                      {linkingId === e.id ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <Link2 size={14} />
+                      )}{' '}
+                      Vincular
+                    </Button>
+                  </div>
+                  {excede && (
+                    <p className="mt-1.5 text-[11px] text-rose-700">
+                      ⚠ Este egreso supera el pendiente del concepto elegido (
+                      {fmtMoneda(cSel ? pendienteDe(cSel) : 0)}). Elegí un concepto con pendiente
+                      suficiente o ajustá el concepto.
+                    </p>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

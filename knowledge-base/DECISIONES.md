@@ -10566,3 +10566,27 @@ reembolso = exactamente lo que falta en la caja. GG recibe el mismo total ($16.0
   el reembolso a `transferencia_entre_cuentas` hacia la caja default de GG, y JL puede elegir el flujo
   al pagar. Si se quiere que la caja de GG refleje el retorno de capital, pagar el $4,5M final (y, a
   gusto, reclasificar los ya hechos) como transferencia.
+
+## DGG-295 · Rediseño conceptual de la liquidación — Fase 2 (asiento directo + guardrail de sobre-pago)
+**Fecha:** 2026-12-31 (migs 0826·0827, E-GG-392, 100% aditivo). El "botón de asiento de rendición directo"
+que pidió Pablo (punto 2) **ya existía** como "Agregar concepto" + "Registrar pago" + "Vincular egreso ya
+asentado" en `RendicionLiquidacion.tsx`, y el extra ("que la semilla sugiera los conceptos: reintegro,
+utilidades") se entregó en Fase 1. El gap REAL de Fase 2 era un **guardrail de sobre-pago**: `registrar_pago`
+y `linkear_pago_existente` no topaban el pago/egreso contra el pendiente del concepto → se podía dejar
+`pagado(concepto) > monto` (caja negativa, 'pagada' espuria). `concepto_upsert` ya cuidaba el lado inverso
+(no bajar un concepto bajo lo pagado); el guardrail cierra el **mismo invariante `pagado ≤ monto` por los
+dos lados**. Server-side (robusto, red de seguridad) + espejo UI (feedback inmediato: deshabilita el botón y
+avisa).
+- **Decisión de epsilon (intencional):** el tope usa epsilon **por-concepto** (0.005) mientras
+  `recompute_estado` usa epsilon **agregado por-rendición** (`total_pagado ≥ total_conceptos − 0.005`). La
+  asimetría es ≤½ cent por pago (despreciable, no produce 'pagada' espuria ni impide cerrar). Se deja así —
+  endurecerla a cota dura (bloquear cuando `pendiente ≤ 0.005`) no aporta y agrega fricción. Marcado por los
+  3 agentes §6 como tradeoff, no bug.
+- **Higiene de permisos (R6):** se corrigió el grant `anon EXECUTE` del módulo de liquidación. **Gotcha
+  capitalizado (E-GG-392):** `REVOKE … FROM PUBLIC` NO quita el acceso de `anon` en Supabase (anon tiene
+  grant EXPLÍCITO vía el bootstrap). El REVOKE de Fase 1 (0825) fue inefectivo; 0827 lo corrige con
+  `REVOKE … FROM anon` en las 10 RPC del módulo. `authenticated` conservado (gerencia y portal partner son
+  `authenticated`; anon nunca debe tocar estas RPC — y el gate `is_staff` ya lo cortaba con 42501).
+- **Cierre §6:** build limpio · R16 (0 overloads) · R18 e2e real (sobre-pago bloqueado 22023 · pago exacto
+  → 'pagada' · devengado intacto · rollback) · 3 agentes REVISAR (SQL correcto / 0-regresión / UI sin
+  divergencia, todos verdes) · 0 `anon EXECUTE` residual.

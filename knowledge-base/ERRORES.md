@@ -9074,3 +9074,36 @@ moderar→gestoria · borrar→origen+usuario NULL.
   máquina de estados, `grep` TODOS los lectores que enumeran estados (regla §6 2-bis a) antes de
   cerrar. El devengado NO se tocó (invariante duro verificado e2e: atribuciones/neto/sábana intactos).
 - **Fecha / módulo:** 2026-12-31 · partners / liquidación de rendición (DGG-295 Fase 1).
+
+## E-GG-392 · `REVOKE EXECUTE … FROM PUBLIC` NO quita el acceso de `anon` en Supabase + faltaba el tope de sobre-pago del concepto
+- **Síntoma (2 cosas, mismo chunk DGG-295 Fase 2):**
+  1. La §6 destapó que las RPCs de liquidación (`partner_rendicion_registrar_pago`, `linkear_pago_existente`
+     y el resto del módulo) **no topaban el pago contra el pendiente del concepto** → se podía registrar o
+     vincular un pago por MÁS que el pendiente → `pagado > monto`, caja del partner en negativo y estado
+     'pagada' espurio (rompe consistencia contable). `concepto_upsert` ya impedía BAJAR un concepto bajo lo
+     pagado, pero faltaba el tope simétrico del lado del pago.
+  2. Al limpiar el grant `anon EXECUTE` (R6) se descubrió que el **REVOKE de Fase 1 (mig 0825) fue inefectivo**:
+     se hizo `REVOKE … FROM PUBLIC`, pero `cierre_check`/`conceptos_seed` SEGUÍAN con `anon_exec=true`.
+- **Causa raíz:**
+  1. Guardrail faltante: ninguna de las dos RPC de pago comparaba `p_monto` (o el monto del egreso a vincular)
+     contra `concepto.monto − pagado_activo`.
+  2. **Supabase otorga `EXECUTE` a `anon` de forma EXPLÍCITA** (bootstrap `GRANT EXECUTE ON ALL FUNCTIONS IN
+     SCHEMA public TO anon, authenticated` + `ALTER DEFAULT PRIVILEGES`), no sólo heredado de `PUBLIC`. Por eso
+     `REVOKE … FROM PUBLIC` no toca el grant propio de `anon`. El REVOKE correcto es **`FROM anon`** (y PUBLIC
+     por las dudas). (No era explotable: el gate `private.is_staff()` corta a anon con 42501 — pero contradecía R6.)
+- **Fix (migs 0826 + 0827):** (0826) tope `p_monto > (concepto.monto − pagado_activo) + 0.005 → RAISE 22023`
+  en `registrar_pago` y `linkear_pago_existente` (CREATE OR REPLACE, misma firma, gate is_staff intacto) +
+  espejo UI en `RendicionLiquidacion.tsx` (PagoModal deshabilita "Registrar pago" + avisa; VincularModal
+  bloquea "Vincular" + avisa). (0827) `REVOKE EXECUTE … FROM anon, PUBLIC` en las 10 RPC del módulo de
+  liquidación que aún lo tenían (completa el barrido + corrige las 2 de Fase 1); `authenticated` conservado
+  (gerencia y portal partner son `authenticated`).
+- **Prevención:** para quitar acceso de `anon`/`authenticated` en Supabase, `REVOKE FROM <rol>` explícito —
+  `FROM PUBLIC` NO alcanza. Al agregar un pago a un total (concepto/factura), topar siempre contra el
+  pendiente del lado del pago, no sólo validar que el total no baje del lado del concepto. **Nota de epsilon
+  (intencional, documentada en DECISIONES):** el tope usa epsilon por-concepto (0.005) mientras `recompute_estado`
+  usa epsilon agregado por-rendición; la asimetría es ≤½ cent por pago, no produce 'pagada' espuria ni impide
+  cerrar — se deja así.
+- **Verificación:** build limpio · R16 (0 overloads) · R18 e2e real (sobre-pago bloqueado 22023 · pago exacto
+  → 'pagada' · devengado intacto · rollback) · §6 3 agentes REVISAR (SQL correcto / 0-regresión / UI sin
+  divergencia) · 0 `anon EXECUTE` residual en el módulo.
+- **Fecha / módulo:** 2026-12-31 · partners / liquidación de rendición (DGG-295 Fase 2).
