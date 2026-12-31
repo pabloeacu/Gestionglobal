@@ -841,6 +841,10 @@ function PagoModal({
   const saldoDespues = cajaPartner.saldo - (Number.isFinite(montoNum) ? montoNum : 0);
 
   const excedePendiente = Number.isFinite(montoNum) && montoNum > pendiente + 0.005;
+  // Epsilon para no gritar "caja en negativo" por una cola de float al pagar el pendiente exacto
+  // (String(pendiente) puede arrastrar ...0001). Sub-centavo = tratado como $0.
+  const saldoNegativo = saldoDespues < -0.005;
+  const saldoDespuesShow = Math.abs(saldoDespues) < 0.005 ? 0 : saldoDespues;
 
   async function onConfirm() {
     if (!Number.isFinite(montoNum) || montoNum <= 0) {
@@ -965,10 +969,10 @@ function PagoModal({
             <span
               className={cn(
                 'tabular font-semibold',
-                saldoDespues < 0 ? 'text-rose-700' : 'text-brand-ink',
+                saldoNegativo ? 'text-rose-700' : 'text-brand-ink',
               )}
             >
-              {fmtMoneda(saldoDespues)}
+              {fmtMoneda(saldoDespuesShow)}
             </span>
           </div>
           {esTransfer && cajaDest && (
@@ -982,7 +986,7 @@ function PagoModal({
               ⚠ Supera el pendiente del concepto ({fmtMoneda(pendiente)}). Ajustá el monto.
             </p>
           )}
-          {saldoDespues < 0 && (
+          {saldoNegativo && (
             <p className="mt-1 text-[11px] text-rose-700">
               ⚠ El saldo de la caja queda en negativo.
             </p>
