@@ -69,11 +69,13 @@ function atribDetalle(a: AtribucionListItem): string {
   return a.comprobante_resumen ?? a.movimiento_resumen ?? '—';
 }
 
-// DGG-295 · celda "Tipo" del PDF: ícono lucide coloreado + palabra (verde=ingreso,
-// rojo=egreso). Estilos inline → html2canvas lo captura igual que en pantalla.
+// DGG-295 · celda "Tipo" del PDF: ícono lucide coloreado + palabra. En la rendición
+// la flecha sigue el EFECTO sobre el resultado: Ingreso ↑ (verde, suma) / Costo ↓
+// (rojo, resta) — distinto de la pantalla de Movimientos, donde Egreso ↑ es "salida
+// de plata". Estilos inline → html2canvas lo captura igual que en pantalla.
 function TipoCell({ tipo }: { tipo: string }) {
   const ing = tipo === 'ingreso';
-  const Icon = ing ? ArrowDownCircle : ArrowUpCircle;
+  const Icon = ing ? ArrowUpCircle : ArrowDownCircle;
   return (
     <span
       style={{
@@ -387,13 +389,13 @@ export function RendicionDetailPage() {
       <section className="space-y-4">
         <AtribGroup
           title="Ingresos"
-          icon={ArrowDownCircle}
+          icon={ArrowUpCircle}
           tone="emerald"
           items={grouped.ingresos}
         />
         <AtribGroup
           title="Costos"
-          icon={ArrowUpCircle}
+          icon={ArrowDownCircle}
           tone="amber"
           items={grouped.costos}
         />

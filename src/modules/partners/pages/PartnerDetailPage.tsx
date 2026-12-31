@@ -13,6 +13,9 @@ import {
   UserPlus,
   Loader2,
   Copy,
+  BarChart3,
+  ChevronDown,
+  ChevronRight,
   X as XIcon,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -32,6 +35,7 @@ import { PartnerFormDrawer } from '../components/PartnerFormDrawer';
 import { ConvenioDrawer } from '../components/ConvenioDrawer';
 import { NuevaRendicionModal } from '../components/NuevaRendicionModal';
 import { SabanaPartner } from '../components/SabanaPartner';
+import { RendicionTotales } from '../components/RendicionTotales';
 import {
   getPartner,
   listConvenios,
@@ -68,6 +72,8 @@ export function PartnerDetailPage() {
   const [convOpen, setConvOpen] = useState(false);
   const [rendOpen, setRendOpen] = useState(false);
   const [usuarioOpen, setUsuarioOpen] = useState(false);
+  // DGG-295 · resumen en totales (100%) colapsable, igual que en el portal de JL.
+  const [verTotales, setVerTotales] = useState(false);
 
   async function load() {
     if (!id) return;
@@ -127,6 +133,21 @@ export function PartnerDetailPage() {
     ],
     [convenios.length, rendiciones.length, atribuciones.length],
   );
+
+  // DGG-295 · última rendición cerrada/pagada → base del "Resumen en totales (100%)"
+  // colapsable (mismo contenido que el portal). RendicionListItem trae los brutos y
+  // `neto`, así que la fila va directo a RendicionTotales.
+  const rendTotales = useMemo(() => {
+    const cerradas = rendiciones.filter(
+      (r) => r.estado === 'cerrada' || r.estado === 'pagada',
+    );
+    if (cerradas.length === 0) return null;
+    return (
+      [...cerradas].sort((a, b) =>
+        a.periodo_desde < b.periodo_desde ? 1 : -1,
+      )[0] ?? null
+    );
+  }, [rendiciones]);
 
   async function onCerrarConvenio(c: PartnerConvenioRow) {
     const okConf = await confirm({
@@ -242,9 +263,51 @@ export function PartnerDetailPage() {
       />
 
       {tab === 'sabana' && partner && (
-        <section className="card-premium p-5">
-          <SabanaPartner partnerId={partner.id} partnerNombre={partner.nombre_legal} />
-        </section>
+        <>
+          {/* DGG-295 · Resumen en totales (100%) — colapsable (colapsado por defecto),
+              mismo contenido que el portal de JL, para no ensuciar la vista diaria. */}
+          {rendTotales && (
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <button
+                type="button"
+                onClick={() => setVerTotales((v) => !v)}
+                aria-expanded={verTotales}
+                className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left transition hover:bg-slate-50/60"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <BarChart3 size={18} className="shrink-0 text-brand-cyan" />
+                  <span className="block">
+                    <span className="kicker block text-brand-cyan">
+                      Resumen en totales (100%)
+                    </span>
+                    <span className="mt-0.5 block text-xs text-brand-muted">
+                      Ingresos − costos = utilidad, y el reparto 50/50 · período{' '}
+                      {formatDateLong(rendTotales.periodo_desde)} →{' '}
+                      {formatDateLong(rendTotales.periodo_hasta)}
+                    </span>
+                  </span>
+                </span>
+                {verTotales ? (
+                  <ChevronDown size={18} className="shrink-0 text-brand-muted" />
+                ) : (
+                  <ChevronRight size={18} className="shrink-0 text-brand-muted" />
+                )}
+              </button>
+              {verTotales && (
+                <div className="border-t border-slate-100 p-6 pt-5">
+                  <RendicionTotales
+                    rendicion={rendTotales}
+                    partnerNombre={partner.nombre_legal}
+                  />
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="card-premium p-5">
+            <SabanaPartner partnerId={partner.id} partnerNombre={partner.nombre_legal} />
+          </section>
+        </>
       )}
 
       {tab === 'convenios' && (
