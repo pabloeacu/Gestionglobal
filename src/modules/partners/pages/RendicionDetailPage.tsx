@@ -144,7 +144,7 @@ export function RendicionDetailPage() {
     const okConf = await confirm({
       title: 'Cerrar rendición',
       message:
-        '¿Cerrar la rendición? Quedará bloqueada para edición y sólo podrá pasar a pagada o cancelada.',
+        '¿Cerrar la rendición? Quedará bloqueada para edición y sólo podrá pasar a pagada o anulada.',
       confirmLabel: 'Cerrar',
       cancelLabel: 'Volver',
     });

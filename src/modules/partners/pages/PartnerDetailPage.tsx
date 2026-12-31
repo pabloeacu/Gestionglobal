@@ -23,6 +23,7 @@ import {
   Button,
   Tabs,
   Skeleton,
+  Switch,
   useConfirm,
   type TabItem,
 } from '@/components/common';
@@ -74,6 +75,10 @@ export function PartnerDetailPage() {
   const [usuarioOpen, setUsuarioOpen] = useState(false);
   // DGG-295 · resumen en totales (100%) colapsable, igual que en el portal de JL.
   const [verTotales, setVerTotales] = useState(false);
+  // Grilla de rendiciones: las anuladas quedan registradas pero ocultas por defecto
+  // (switch OFF) para no ensuciar la vista. R19: el dataset se trae completo y el
+  // filtro es en memoria; el badge del tab y los KPIs siguen sobre el universo completo.
+  const [mostrarAnuladas, setMostrarAnuladas] = useState(false);
 
   async function load() {
     if (!id) return;
@@ -148,6 +153,20 @@ export function PartnerDetailPage() {
       )[0] ?? null
     );
   }, [rendiciones]);
+
+  // Rendiciones anuladas (estado 'cancelada' en BD; se muestran como "Anulada").
+  // El universo completo vive en `rendiciones`; la grilla filtra en memoria según el switch.
+  const rendicionesAnuladas = useMemo(
+    () => rendiciones.filter((r) => r.estado === 'cancelada'),
+    [rendiciones],
+  );
+  const rendicionesVisibles = useMemo(
+    () =>
+      mostrarAnuladas
+        ? rendiciones
+        : rendiciones.filter((r) => r.estado !== 'cancelada'),
+    [rendiciones, mostrarAnuladas],
+  );
 
   async function onCerrarConvenio(c: PartnerConvenioRow) {
     const okConf = await confirm({
@@ -380,6 +399,24 @@ export function PartnerDetailPage() {
               Aún no hay rendiciones. Generá una con el botón “Nueva rendición”.
             </div>
           ) : (
+            <>
+              {rendicionesAnuladas.length > 0 && (
+                <div className="flex items-center justify-end border-b border-slate-100 px-4 py-2.5">
+                  <Switch
+                    size="sm"
+                    checked={mostrarAnuladas}
+                    onChange={setMostrarAnuladas}
+                    label="Mostrar anuladas"
+                    hint={`(${rendicionesAnuladas.length})`}
+                  />
+                </div>
+              )}
+              {rendicionesVisibles.length === 0 ? (
+                <div className="p-8 text-center text-sm text-brand-muted">
+                  No hay rendiciones activas. Activá «Mostrar anuladas» para ver
+                  {rendicionesAnuladas.length === 1 ? ' la anulada' : ' las anuladas'}.
+                </div>
+              ) : (
             <table className="w-full text-sm">
               <thead className="bg-brand-zebra text-left text-[11px] uppercase tracking-wider text-brand-muted">
                 <tr>
@@ -392,7 +429,7 @@ export function PartnerDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {rendiciones.map((r) => (
+                {rendicionesVisibles.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100">
                     <td className="px-4 py-3">
                       <p className="font-medium text-brand-ink">
@@ -427,6 +464,8 @@ export function PartnerDetailPage() {
                 ))}
               </tbody>
             </table>
+              )}
+            </>
           )}
         </section>
       )}

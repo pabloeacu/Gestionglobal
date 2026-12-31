@@ -55,7 +55,10 @@ export const RENDICION_ESTADO_LABEL: Record<RendicionEstado, string> = {
   cerrada: 'Cerrada',
   pagada_parcial: 'Pago parcial',
   pagada: 'Pagada',
-  cancelada: 'Cancelada',
+  // Mostramos "Anulada" (no "Cancelada"): en jerga financiera "cancelada" = saldada/pagada,
+  // lo que confunde. El estado en BD sigue siendo 'cancelada' (cambio sólo de display, coherente
+  // con la acción "Anular" y la RPC partner_anular_rendicion).
+  cancelada: 'Anulada',
 };
 
 export const RENDICION_ESTADO_BADGE: Record<RendicionEstado, string> = {
