@@ -99,6 +99,7 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
   const [liq, setLiq] = useState<LiquidacionData | null>(null);
   const [cajas, setCajas] = useState<CajaConSaldoRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [editConcepto, setEditConcepto] = useState<RendicionConcepto | 'nuevo' | null>(null);
@@ -114,17 +115,28 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
 
   const reload = useCallback(async () => {
     setLoading(true);
-    const [resLiq, resCajas, resVinc] = await Promise.all([
-      getLiquidacion(rendicion.id),
-      getCajasConSaldo(),
-      getEgresosVinculables(rendicion.id),
-    ]);
-    setLoading(false);
-    if (resLiq.ok) setLiq(resLiq.data);
-    else toast.error(`No se pudo cargar la liquidación: ${humanizeError(resLiq.error)}`);
-    if (resCajas.ok) setCajas(resCajas.data);
-    if (resVinc.ok) setVinculables(resVinc.data);
-    else setVinculables([]);
+    try {
+      const [resLiq, resCajas, resVinc] = await Promise.all([
+        getLiquidacion(rendicion.id),
+        getCajasConSaldo(),
+        getEgresosVinculables(rendicion.id),
+      ]);
+      if (resLiq.ok) {
+        setLiq(resLiq.data);
+        setLoadError(false);
+      } else {
+        setLoadError(true);
+        toast.error(`No se pudo cargar la liquidación: ${humanizeError(resLiq.error)}`);
+      }
+      if (resCajas.ok) setCajas(resCajas.data);
+      setVinculables(resVinc.ok ? resVinc.data : []);
+    } catch {
+      // Rechazo a nivel fetch (red/timeout): no dejar el spinner colgado (C#4b).
+      setLoadError(true);
+      toast.error('No se pudo cargar la liquidación. Reintentá en unos segundos.');
+    } finally {
+      setLoading(false);
+    }
   }, [rendicion.id]);
 
   useEffect(() => {
@@ -340,6 +352,18 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
       {loading ? (
         <div className="grid place-items-center py-10 text-brand-muted">
           <Loader2 size={18} className="animate-spin" />
+        </div>
+      ) : loadError && !liq ? (
+        <div className="px-5 py-8 text-center">
+          <AlertTriangle size={20} className="mx-auto mb-2 text-amber-500" />
+          <p className="text-sm text-brand-muted">
+            No se pudo cargar la liquidación. Puede ser una interrupción momentánea de la conexión.
+          </p>
+          <div className="mt-4 flex justify-center">
+            <Button variant="ghost" onClick={() => void reload()}>
+              <RotateCcw size={14} /> Reintentar
+            </Button>
+          </div>
         </div>
       ) : conceptos.length === 0 ? (
         <div className="px-5 py-8 text-center">

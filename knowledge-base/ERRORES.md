@@ -8925,3 +8925,118 @@ moderar→gestoria · borrar→origen+usuario NULL.
   el tope default (calibrado para 1 línea) sirve para filas que envuelven. §6-b (fan-out del cambio) + prueba con el
   PDF REAL mirando el borde inferior de las páginas densas, no sólo la primera.
 - **Fecha / módulo:** 2026-12-30 · DGG-295 · `src/lib/reportPdf.ts` + `RendicionDetailPage.tsx`.
+
+### E-GG-381 · Seed de conceptos ESPEJA egresos ya pagados → riesgo de doble-pago ~$18,3M (CRÍTICO, DGG-295 F2C)
+- **Síntoma (auditoría §6, Agente C):** la rendición FunPlata `861fd55c` se cerró con los 3 retiros de
+  liquidación ya cargados a mano (30-dic: util FundPlata 6.527.155,77 · util GG 6.527.155,77 · reintegro
+  5.000.000). El seed de conceptos (F2B) genera 3 conceptos que ESPEJAN esos egresos. Si el gerente tocaba
+  "Pagar", `registrar_pago` creaba egresos NUEVOS → duplicaba ~$18,3M de salida de caja, sin ningún aviso.
+- **Causa raíz:** F2B asumía que "Pagar" siempre crea el egreso; no contemplaba el flujo real (rendición
+  pre-F2B donde el pago ya se hizo por fuera). Productor (seed) sin conciliar con lo que ya está en la caja.
+- **Fix (estructural, aditivo):** RPC `partner_rendicion_linkear_pago_existente` (vincula un egreso YA asentado
+  a un concepto: sólo setea `rendicion_id`, no crea movimiento; revertir un pago vinculado DESVINCULA, no anula)
+  + `partner_rendicion_egresos_vinculables` (egresos reales sin vincular) + guardrail: banner ámbar "hay N
+  egresos sin vincular ($X) — vinculalos en vez de re-pagar" + modal de imputación con sugerencia por match de
+  monto. Columna `partner_rendicion_pagos.es_vinculado`. Backfill de 861fd55c: conceptos a montos reales +
+  linkeo de los 3 egresos → `pagada`.
+- **Prevención:** cuando un seed/sugeridor genera "lo que habría que pagar", conciliar SIEMPRE contra lo que ya
+  salió de la caja antes de habilitar la acción que mueve plata. §6-c (bordes: dato que nace en estado terminal)
+  + §6-d (seguir el caso reportado en su silla).
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0822 + `RendicionLiquidacion.tsx`.
+
+### E-GG-382 · Faltaban índices FK en `partner_rendicion_pagos` (R11)
+- **Síntoma/Causa:** `partner_rendicion_pagos.caja_id` (NOT NULL) y `caja_destino_id` sin índice, pese a que la
+  tabla gemela `_conceptos` sí indexó `caja_destino_id`. Postgres no crea índices de FK solos (R11).
+- **Fix:** `idx_prend_pagos_caja` + `idx_prend_pagos_caja_destino` (parcial WHERE NOT NULL). Mig 0822.
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0822.
+
+### E-GG-383 · `recompute_estado` quedó con EXECUTE a PUBLIC pese a ser interna
+- **Síntoma:** el comentario de F2B decía "interna, sin grant a authenticated", pero Postgres otorga EXECUTE a
+  PUBLIC por default a toda función nueva → `anon`/`authenticated` podían invocarla. Única SECDEF del módulo sin
+  gate `is_staff`. Daño bajo (recomputo determinista, transiciones legales) pero viola menor-privilegio.
+- **Fix:** `REVOKE ALL ... FROM PUBLIC, anon, authenticated`. Mig 0822.
+- **Prevención:** "no otorgar grant" ≠ "sin EXECUTE"; para una función interna, REVOKE explícito de PUBLIC.
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0822.
+
+### E-GG-384 · `registrar_pago` aceptaba `concepto_id` NULL → descuadre Σ pendiente-por-concepto vs global
+- **Síntoma/Causa (Agente A/C):** un pago con `concepto_id` NULL sumaba a `total_pagado` global pero no a
+  `pagadoPorConcepto` → Σ(pendiente por concepto) ≠ pendiente global. Sólo alcanzable por RPC directa (el modal
+  siempre manda el concepto), pero sin validar que el concepto pertenezca a la rendición.
+- **Fix:** `registrar_pago` exige `concepto_id` no NULL Y que pertenezca a `p_rendicion_id`. Mig 0822.
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0822.
+
+### E-GG-385 · `concepto_upsert` dejaba bajar el monto por debajo de lo ya pagado
+- **Síntoma/Causa:** editar un concepto a un monto menor que la suma de sus pagos activos dejaba el "pagado"
+  por encima del "monto" → pendiente negativo / sobrepago. La UI lo cubría, pero la RPC no.
+- **Fix:** `concepto_upsert` valida `p_monto >= Σ pagos activos del concepto` (ε 0,005). Mig 0822.
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0822.
+
+### E-GG-386 · Revert de transferencia dejaba los legs resaltados como "pago activo" en el panel de caja
+- **Síntoma (Agente C#2b):** `fz_anular_movimiento` (egreso) anula → desaparece del panel; pero
+  `fz_revertir_movimiento` (transferencia) NO anula los legs: crea contra-asientos `origen='reversion'` y marca
+  `revertido_at`. El panel seguía resaltando los legs originales como "Pago de esta rendición" + aparecía el
+  reverso sin contexto. Asimetría visual (contablemente correcto).
+- **Fix:** `revertir_pago` propaga `rendicion_id` a los contra-asientos de reversión; el panel distingue por
+  `origen='reversion'` ("Reversión de pago") y `revertido_at` ("Pago revertido"), con estilo muteado — sólo el
+  pago activo lleva el resalte cyan.
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0822 + `RendicionCajaPanel.tsx`.
+
+### E-GG-387 · El guard de cierre no protegía el estado `cancelada` (terminal)
+- **Síntoma/Causa:** `partner_rendicion_bloquear_cierre` no incluía `cancelada` en el set protegido → desde
+  cancelada los montos/período eran mutables y cualquier transición abierta. No alcanzable hoy (ninguna RPC
+  parte de cancelada), sólo backstop.
+- **Fix:** `cancelada` incluida como estado terminal e inmutable en el guard. Mig 0822.
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0822.
+
+### E-GG-388 · Frontend de liquidación: gate de "Pagar", carga que tragaba errores, copy "sin foto" engañosa
+- **Síntoma (Agente A/C):** (a) el botón "Pagar" se mostraba con sólo `estado!=='cancelada'` → en `pagada` con
+  asignación despareja aparecía pero `registrar_pago` lo rechazaba, y el error salía recién tras llenar el modal.
+  (b) `reload()` ignoraba `!resLiq.ok` → ante fallo de `liquidacion_get` mostraba el empty-state "Todavía no hay
+  conceptos" (engañoso). (c) el panel de caja mostraba "sin foto (se cerró antes de activar esta función)" también
+  en una rendición en `borrador`/reabierta, que NUNCA se cerró.
+- **Fix:** gate de "Pagar" `estado∈{cerrada,pagada_parcial}`; `reload()` toastea el error de carga; copy del
+  snapshot condicionada por estado (`borrador` → "se congela al cerrar").
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · `RendicionLiquidacion.tsx` + `RendicionCajaPanel.tsx`.
+
+### E-GG-389 · Linkeo de egresos ofrecía/aceptaba egresos operativos (footgun de mal-imputación) — hardening §6 de F2C
+- **Síntoma (auditoría §6 F2C, Agente B #11):** `partner_rendicion_egresos_vinculables` y el guard de
+  `partner_rendicion_linkear_pago_existente` sólo excluían `origen='reversion'`. Un egreso OPERATIVO que
+  viviera en la caja del partner con `partner_id_atribucion=NULL` (`pago_egreso`, `facturacion`,
+  `derivacion_gestoria`) aparecía como "vinculable" → un gerente podía imputarlo por error como pago de
+  liquidación. NO corrompe el devengado (verificado: el devengado no lee `rendicion_id`), pero infla
+  `total_pagado`/estado de la rendición hasta desvincular.
+- **Causa raíz:** el filtro se diseñó como deny-list mínima (`<>'reversion'`), no como allow-list del
+  origen legítimo.
+- **Fix (mig 0823, fail-closed):** allow-list `origen='manual'` — el único origen de un egreso de
+  liquidación cargado a mano. Los pagos creados por el propio flujo (`origen='liquidacion_partner'`) ya
+  salían por `rendicion_id IS NULL`; un reintegro pagado como transferencia es `tipo='transferencia_out'`
+  (ya excluido por `tipo='egreso'`) → cero caso legítimo perdido. Verificado en vivo: viejo filtro vs nuevo
+  dan 0 vinculables para FunPlata (los 3 ya linkeados) y 0 operativos actuales bloqueados (hardening
+  forward-looking, sin regresión). Sin cambio de firma → R16 0 overloads.
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · mig 0823.
+
+### E-GG-390 · Panel de liquidación: carga fallida mostraba empty-state engañoso + spinner colgable
+- **Síntoma (auditoría §6 F2C, Agente C #4a/#4b):** (a) si `partner_rendicion_liquidacion_get` fallaba, `liq`
+  quedaba `null` → el panel mostraba el empty-state "Todavía no hay conceptos · Generar conceptos sugeridos"
+  (invitando a sembrar sobre una rendición cuyos conceptos no se pudieron leer). (b) el `reload()` hacía
+  `await Promise.all([...])` sin try/catch; un rechazo a nivel fetch (red/timeout) lanzaba y dejaba
+  `loading` colgado (spinner infinito).
+- **Fix (frontend):** estado `loadError`; `reload()` envuelto en try/catch/finally (finally siempre
+  `setLoading(false)`); branch de error dedicado en el render (ícono + "No se pudo cargar… Reintentar") que
+  reemplaza al empty-state cuando `loadError && !liq`. La capa API ya devolvía `fail` ante `{error}` (el
+  gap era sólo el rechazo fetch-level + el render).
+- **Fecha / módulo:** 2026-12-31 · DGG-295 F2C · `RendicionLiquidacion.tsx`.
+
+### GAP (flaggeado, NO fixeado in-chunk) · DGG-295 F2C — dos hallazgos §6 fuera de scope
+- **B#10 · KPI global `egreso_pagado_periodo` suma retiros de utilidad/reintegros como egreso del período.**
+  `SUM(monto) FROM movimientos WHERE tipo='egreso' AND estado<>'anulado' AND revertido_at IS NULL AND
+  fecha>=p_desde` (RPC del dashboard global, `0808_coherencia_lectores.sql:405`, pre-existente). **NO es el
+  devengado del partner** (el invariante central se mantiene); los 3 egresos de FunPlata son `origen='manual'`
+  y ya contaban antes de F2C. A futuro los pagos de liquidación creados por `registrar_pago` llevan
+  `origen='liquidacion_partner'` → serían filtrables. **Decisión de PRODUCTO para Pablo** (¿las distribuciones
+  de utilidad cuentan como egreso operativo del período, o son cash-out "neutro"?). No se fixea unilateral
+  (cambiar la semántica de un KPI contable global sin su criterio sería arriesgado). Flaggeado como task.
+- **A#10 · `egresos_vinculables` no ofrece egresos previos a `periodo_desde`** (cota `fecha>=periodo_desde`,
+  sin cota superior). Decisión de scope deliberada (los pagos de liquidación suelen ser post-cierre; funciona
+  para FunPlata = retiros del 30-dic). Si Pablo quiere cubrir adelantos previos al período, ampliar la ventana.
+  No bloqueante, documentado en el comentario de la mig 0822.

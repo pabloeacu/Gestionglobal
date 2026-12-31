@@ -10470,3 +10470,55 @@ Cierre v2: build+tsc limpio. QA en vivo (Vercel, gerente): colapsable gerencia e
 al portal; flechas rendición Ingresos ↑ verde / Costos ↓ ámbar verificadas por zoom; consola limpia; mobile
 (colapsable presente y expandible; grid de RendicionTotales ya validado en 16d63d0). Sin migración, sin
 regen de types.
+
+### DGG-295 Fase 2 — Liquidación del partner (caja + conceptos + pagos + LINKEO anti-doble-pago), 100% aditivo (2026-12-31)
+Pablo dio autonomía plena para construir y verificar la Fase 2 completa ("hacé el plan y arrancalo…
+nada puede bloquearlo"), con una sola condición: **verificar cada fase antes de la siguiente** (metodología
+canónica §5+§6+QA en vivo), hacer cada paso **inmejorable** y **no romper nada**. Restricción dura heredada
+de Fase 1: **100% ADITIVO sobre el devengado** (partner_sabana, totales/snapshot de rendición,
+partner_atribuciones NO cambian). Los pagos de liquidación son egresos/transferencias REALES que salen de la
+caja del partner con `partner_id_atribucion = NULL`, para que el devengado nunca los cuente.
+
+- **F2A (mig 0820) — caja + foto + evolución.** Panel `RendicionCajaPanel`: saldo actual de la caja del
+  partner + evolución con corte (✂ cierre) marcando el cierre de la rendición. Columnas snapshot
+  (`saldo_caja_snapshot`/`_at`/`_caja_id`) que `partner_cerrar_rendicion` captura al cerrar (hacia adelante).
+- **F2B (mig 0821) — conceptos + pagos + estados.** Tabla `partner_rendicion_conceptos` (qué liquidar:
+  utilidad partner / utilidad GG / reintegro GG / otro; flujo egreso_tercero o transferencia_entre_cuentas) +
+  `partner_rendicion_pagos` (pagos reales). RPCs SECDEF gate `is_staff`: seed de conceptos sugeridos desde el
+  devengado, upsert, registrar/revertir pago (crea/anula el movimiento real en la caja), recompute de estado
+  (borrador→cerrada→pagada_parcial→pagada). Preview del impacto contable en vivo en el modal de pago.
+- **F2C (mig 0822) — LINKEO anti-doble-pago + guardrail + hardening §6.** Hallazgo crítico de la §6 de F2B
+  (E-GG-381): el seed de conceptos **espeja** egresos que el gerente YA cargó a mano (caso FunPlata: 3 retiros
+  del 30-dic ya pagados por fuera). Si tocaba "Pagar", `registrar_pago` duplicaba ~$18,3M de salida de caja.
+  **Fix estructural:** `partner_rendicion_linkear_pago_existente` VINCULA un egreso ya asentado a un concepto
+  (sólo setea `movimientos.rendicion_id`; NO crea movimiento nuevo; `es_vinculado=true`). Revertir un pago
+  vinculado sólo DESVINCULA (el egreso real queda intacto). `partner_rendicion_egresos_vinculables` lista los
+  egresos reales sin vincular (excluye atribuidos al devengado y contra-asientos `origen='reversion'`).
+  Guardrail: banner ámbar "Hay N egresos sin vincular ($X) — vinculá en vez de re-pagar" + modal de imputación
+  con sugerencia por match de monto. Hardening capitalizado E-GG-382..388 (índices FK, REVOKE de
+  recompute_estado, registrar_pago exige concepto válido, concepto_upsert no baja bajo lo pagado, 'cancelada'
+  terminal, reversión de transferencia etiquetada, gate de "Pagar", reload surfacea error, copy "sin foto").
+
+- **Decisión — backfill de la rendición FunPlata `861fd55c` (histórica, cerrada pre-mig).** Los conceptos del
+  seed derivan de la fórmula devengada (util_gg 6.527.155,92; reintegro 5.256.844,08), pero **los 3 egresos
+  reales son la verdad de lo liquidado** (util_partner 6.527.155,77 · util_gg 6.527.155,77 · reintegro
+  5.000.000 = $18.054.311,54). Se ajustaron los conceptos a los montos reales y se vincularon los 3 egresos →
+  estado `pagada`. La liquidación refleja fielmente lo pagado; el devengado (fórmula) sigue visible aparte.
+- **Decisión — snapshot de `861fd55c` se deja NULL (no se reconstruye la foto).** El saldo al cierre es
+  verificable y limpio ($22.568.000 = saldo actual + egresos liquidados) y **ya es visible** en la fila del
+  corte (29-dic). Pero `saldo_caja_snapshot` lleva un `_at` de captura; setearlo ahora obligaría a fabricar
+  ese "cuándo". La copy "sin foto (se cerró antes de activar esta función)" es 100% verdadera. Reconstruir una
+  foto con timestamp inventado sería *menos* honesto que admitir que no se tomó → se respeta consistencia
+  contable (una fuente de verdad, cero fabricación). Las rendiciones futuras capturan la foto real al cerrar.
+
+**Cierre §6 (ineludible):** cada fase verificada antes de la siguiente. F2C: build limpio (tsc+vite) · R16
+0 overloads · R18 e2e real del linkeo+hardening (seed→linkear→desvincular, egreso queda 'identificado' no
+anulado, devengado INTACTO 331→331 atribuciones, rollback forzado) · **QA en vivo (Vercel, gerente) =
+backfill completo end-to-end**: guardrail aparece post-seed con total exacto, VincularModal imputa los 3
+egresos (resuelta la colisión de sugerencia cuando 2 conceptos comparten monto, vinculando primero el que
+hace match único), estado→pagada, los 3 pagos con badge "Egreso vinculado"+"Desvincular", caja muestra los 3
+con tag cyan "Pago de esta rendición", consola sin errores. Verificado por SQL en vivo: estado=pagada,
+3 pagos vinculados, total $18.054.311,54, los 3 egresos con `partner_id_atribucion=NULL` y estado
+`identificado` (devengado intacto). Mobile: estructura responsive verificada en código (flex-wrap, grid
+sm:cols, tablas en overflow-x-auto); el 360px-live no es alcanzable en el Chrome logueado (piso de ventana
+606px, sin emulación) — reportado honesto. Commits 8d77a34 (F2A) · 4ab6cf1 (F2B) · 9460bd6 (F2C).

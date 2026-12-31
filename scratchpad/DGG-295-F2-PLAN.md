@@ -51,11 +51,21 @@ Invariante maestro: **100% ADITIVO**. El devengado (partner_sabana + totales de 
 - Front: RendicionLiquidacion (conceptos + pagos + modal Registrar pago con saldo caja/monto/restante/impactos + revertir + reabrir).
 - Gate: regen types + build + §6 FULL + EJERCITAR e2e (BEGIN/INSERT/verificar/ROLLBACK) + QA vivo.
 
-## FASE C (mig 0822) — linkeo rendición actual + Movimientos + backfill
-- partner_rendicion_linkear_pago_existente.
-- Front: linkeo UI + Movimientos (toggle evolución / filtro rendición).
-- Backfill: sembrar conceptos de 861fd55c + linkear los 3 egresos + foto + estado pagada.
-- Gate: §6 FULL end-to-end + QA vivo.
+## FASE C (mig 0822) — linkeo rendición actual + guardrail + backfill  [✅ HECHA · commit 9460bd6 · en vivo]
+# Verificado: R16 0 overloads · R18 e2e real (seed→linkear→desvincular; egreso queda 'identificado' no
+# anulado; devengado INTACTO 331→331; rollback forzado) · build limpio · QA vivo end-to-end (gerente):
+# guardrail con total exacto, VincularModal imputa los 3 (colisión de sugerencia resuelta), estado→pagada,
+# badges "Egreso vinculado"+"Desvincular", caja con tag cyan, consola sin errores · SQL vivo (pagada, 3
+# vinculados, los 3 egresos partner_id_atribucion=NULL + estado identificado) · 3 agentes §6 REVISAR F2C.
+- partner_rendicion_linkear_pago_existente + partner_rendicion_egresos_vinculables + col es_vinculado.
+  Hallazgo crítico E-GG-381 (seed espeja egresos ya pagados → doble-pago ~$18,3M) → linkeo + guardrail.
+- Hardening E-GG-382..388 (índices FK, REVOKE recompute_estado, registrar_pago exige concepto,
+  concepto_upsert no baja bajo lo pagado, 'cancelada' terminal, reversión etiquetada, gate Pagar, reload).
+- Front: VincularModal + banner guardrail + badge/Desvincular en RendicionLiquidacion; RendicionCajaPanel
+  (reversión etiquetada + copy "sin foto" por estado). "Ver en Movimientos" por pago linkea al movimiento.
+- Backfill 861fd55c: conceptos ajustados a los 3 egresos reales ($18.054.311,54) + vinculados → PAGADA.
+  Snapshot = NULL a propósito (saldo al cierre $22.568.000 visible en la fila del corte; no fabricar foto).
 
 ## FINAL
 - Email a los 2 gerentes (JL + BCC Pablo gmail personal) — solo cuando TODO esté robusto/inmejorable.
+  [PENDIENTE: esperar cierre de los 3 agentes §6 REVISAR de F2C antes de enviar.]
