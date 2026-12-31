@@ -6,7 +6,6 @@ import {
   Ban,
   FileText,
   FileDown,
-  Check,
   AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
@@ -28,12 +27,12 @@ import { RendicionDevengado } from '../components/RendicionDevengado';
 import { RendicionTotales } from '../components/RendicionTotales';
 import { RendicionCostosRubro } from '../components/RendicionCostosRubro';
 import { RendicionCajaPanel } from '../components/RendicionCajaPanel';
+import { RendicionLiquidacion } from '../components/RendicionLiquidacion';
 import {
   getRendicion,
   getRendicionResumenPago,
   cerrarRendicion,
   anularRendicion,
-  marcarRendicionPagada,
   fmtMoneda,
   fmtPct,
   RENDICION_ESTADO_BADGE,
@@ -103,6 +102,8 @@ export function RendicionDetailPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // DGG-295 F2B · se incrementa al liquidar (pago/reverso) → refresca la evolución de caja.
+  const [liqVersion, setLiqVersion] = useState(0);
 
   async function load() {
     if (!id) return;
@@ -177,27 +178,6 @@ export function RendicionDetailPage() {
       return;
     }
     toast.success('Rendición anulada');
-    void load();
-  }
-
-  async function onMarcarPagada() {
-    if (!data) return;
-    const okConf = await confirm({
-      title: 'Marcar como pagada',
-      message:
-        '¿Confirmar el pago de esta rendición? La marcaremos como pagada. Si querés vincular un comprobante, editá luego el campo.',
-      confirmLabel: 'Marcar pagada',
-      cancelLabel: 'Volver',
-    });
-    if (!okConf) return;
-    setBusy(true);
-    const res = await marcarRendicionPagada(data.rendicion.id, null);
-    setBusy(false);
-    if (!res.ok) {
-      toast.error(humanizeError(res.error));
-      return;
-    }
-    toast.success('Rendición marcada como pagada');
     void load();
   }
 
@@ -359,11 +339,6 @@ export function RendicionDetailPage() {
                 </Button>
               </>
             )}
-            {estado === 'cerrada' && (
-              <Button onClick={() => void onMarcarPagada()} disabled={busy}>
-                <Check size={14} /> Marcar pagada
-              </Button>
-            )}
           </div>
         </div>
       </section>
@@ -386,8 +361,21 @@ export function RendicionDetailPage() {
         <RendicionDevengado resumen={resumenPago} />
       )}
 
+      {/* DGG-295 F2B · liquidación operativa: conceptos editables + pagos reales + estados.
+          Sólo con la rendición cerrada o en curso de pago (no en borrador/cancelada). */}
+      {(estado === 'cerrada' || estado === 'pagada_parcial' || estado === 'pagada') && (
+        <RendicionLiquidacion
+          rendicion={rendicion}
+          partner={partner}
+          onChanged={() => {
+            setLiqVersion((v) => v + 1);
+            void load();
+          }}
+        />
+      )}
+
       {/* DGG-295 F2 · caja del partner: foto del saldo al cierre + evolución + corte */}
-      <RendicionCajaPanel rendicion={rendicion} partner={partner} />
+      <RendicionCajaPanel rendicion={rendicion} partner={partner} reloadToken={liqVersion} />
 
       {/* Detalle de atribuciones agrupado */}
       <section className="space-y-4">

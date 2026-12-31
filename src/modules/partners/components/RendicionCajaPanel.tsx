@@ -18,6 +18,8 @@ import { fmtMoneda, type PartnerRendicionRow, type PartnerRow } from '@/services
 interface Props {
   rendicion: PartnerRendicionRow;
   partner: PartnerRow | null;
+  // DGG-295 F2B · se incrementa al registrar/revertir un pago → re-fetch de la evolución.
+  reloadToken?: number;
 }
 
 function fmtDia(iso: string | null): string {
@@ -35,7 +37,7 @@ function fmtDia(iso: string | null): string {
 // DGG-295 F2 · Panel de la caja bancaria del partner en la ficha de la rendición:
 // foto del saldo congelada al cierre + evolución del saldo (running balance) con
 // un "corte" en la fecha de cierre y resaltado de los pagos de ESTA liquidación.
-export function RendicionCajaPanel({ rendicion, partner }: Props) {
+export function RendicionCajaPanel({ rendicion, partner, reloadToken }: Props) {
   const cajaId = partner?.caja_id ?? null;
   const [rows, setRows] = useState<CajaEvolucionRow[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,7 +58,7 @@ export function RendicionCajaPanel({ rendicion, partner }: Props) {
     return () => {
       vivo = false;
     };
-  }, [cajaId]);
+  }, [cajaId, reloadToken]);
 
   // Saldo vivo = running balance del movimiento más reciente (orden DESC).
   const saldoActual = rows && rows.length > 0 ? rows[0]!.saldo_running : null;

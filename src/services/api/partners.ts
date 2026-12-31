@@ -44,6 +44,7 @@ export const CONDICION_IVA_LABEL: Record<CondicionIva, string> = {
 export const RENDICION_ESTADOS = [
   'borrador',
   'cerrada',
+  'pagada_parcial',
   'pagada',
   'cancelada',
 ] as const;
@@ -52,6 +53,7 @@ export type RendicionEstado = (typeof RENDICION_ESTADOS)[number];
 export const RENDICION_ESTADO_LABEL: Record<RendicionEstado, string> = {
   borrador: 'Borrador',
   cerrada: 'Cerrada',
+  pagada_parcial: 'Pago parcial',
   pagada: 'Pagada',
   cancelada: 'Cancelada',
 };
@@ -59,6 +61,7 @@ export const RENDICION_ESTADO_LABEL: Record<RendicionEstado, string> = {
 export const RENDICION_ESTADO_BADGE: Record<RendicionEstado, string> = {
   borrador: 'bg-slate-100 text-slate-700 border-slate-200',
   cerrada: 'bg-amber-50 text-amber-700 border-amber-200',
+  pagada_parcial: 'bg-sky-50 text-sky-700 border-sky-200',
   pagada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   cancelada: 'bg-red-50 text-red-700 border-red-200',
 };
@@ -784,6 +787,209 @@ export async function urlAdjuntoMovimientoPartner(
     .createSignedUrl(storagePath, segundos);
   if (error) return fail('MOVADJ_SIGN', error.message, error);
   return ok(data.signedUrl);
+}
+
+// ============================================================================
+// DGG-295 F2B · Liquidación de la rendición (conceptos + pagos + estado machine)
+// 100% aditivo: los pagos son egresos/transferencias reales con
+// partner_id_atribucion = NULL → el devengado nunca los cuenta.
+// ============================================================================
+export type ConceptoTipo = 'utilidad_partner' | 'utilidad_gg' | 'reintegro_gg' | 'otro';
+export type FlujoPago = 'egreso_tercero' | 'transferencia_entre_cuentas';
+
+export interface RendicionConcepto {
+  id: string;
+  rendicion_id: string;
+  tipo: ConceptoTipo;
+  descripcion: string;
+  monto: number;
+  flujo: FlujoPago;
+  caja_destino_id: string | null;
+  orden: number;
+  es_auto: boolean;
+}
+
+export interface RendicionPago {
+  id: string;
+  rendicion_id: string;
+  concepto_id: string | null;
+  monto: number;
+  fecha: string;
+  caja_id: string;
+  flujo: FlujoPago;
+  caja_destino_id: string | null;
+  movimiento_id: string | null;
+  transferencia_pair_id: string | null;
+  descripcion: string | null;
+  estado: 'activo' | 'revertido';
+  motivo_reversion: string | null;
+  revertido_at: string | null;
+}
+
+export interface LiquidacionData {
+  conceptos: RendicionConcepto[];
+  pagos: RendicionPago[];
+  total_conceptos: number;
+  total_pagado: number;
+}
+
+// raw-rpc: las RPCs nuevas aún no están en los types (mismo patrón que resumen_pago).
+type RawRpcFn = (
+  name: string,
+  args?: Record<string, unknown>,
+) => Promise<{ data: unknown; error: { message: string; code?: string } | null }>;
+function partnerRawRpc(): RawRpcFn {
+  return (name, args) => (supabase.rpc as unknown as RawRpcFn).call(supabase, name, args);
+}
+
+function mapConcepto(r: unknown): RendicionConcepto {
+  const o = r as Record<string, unknown>;
+  return {
+    id: String(o.id),
+    rendicion_id: String(o.rendicion_id),
+    tipo: (o.tipo as ConceptoTipo) ?? 'otro',
+    descripcion: String(o.descripcion ?? ''),
+    monto: Number(o.monto ?? 0),
+    flujo: (o.flujo as FlujoPago) ?? 'egreso_tercero',
+    caja_destino_id: (o.caja_destino_id as string | null) ?? null,
+    orden: Number(o.orden ?? 0),
+    es_auto: Boolean(o.es_auto),
+  };
+}
+
+function mapPago(r: unknown): RendicionPago {
+  const o = r as Record<string, unknown>;
+  return {
+    id: String(o.id),
+    rendicion_id: String(o.rendicion_id),
+    concepto_id: (o.concepto_id as string | null) ?? null,
+    monto: Number(o.monto ?? 0),
+    fecha: String(o.fecha ?? ''),
+    caja_id: String(o.caja_id),
+    flujo: (o.flujo as FlujoPago) ?? 'egreso_tercero',
+    caja_destino_id: (o.caja_destino_id as string | null) ?? null,
+    movimiento_id: (o.movimiento_id as string | null) ?? null,
+    transferencia_pair_id: (o.transferencia_pair_id as string | null) ?? null,
+    descripcion: (o.descripcion as string | null) ?? null,
+    estado: (o.estado as 'activo' | 'revertido') ?? 'activo',
+    motivo_reversion: (o.motivo_reversion as string | null) ?? null,
+    revertido_at: (o.revertido_at as string | null) ?? null,
+  };
+}
+
+export async function getLiquidacion(
+  rendicionId: string,
+): Promise<ApiResponse<LiquidacionData>> {
+  const { data, error } = await partnerRawRpc()('partner_rendicion_liquidacion_get', {
+    p_rendicion_id: rendicionId,
+  });
+  if (error) return fail('PREND_LIQ_GET', error.message, error);
+  const j = (data ?? {}) as Record<string, unknown>;
+  return ok({
+    conceptos: ((j.conceptos ?? []) as unknown[]).map(mapConcepto),
+    pagos: ((j.pagos ?? []) as unknown[]).map(mapPago),
+    total_conceptos: Number(j.total_conceptos ?? 0),
+    total_pagado: Number(j.total_pagado ?? 0),
+  });
+}
+
+export async function seedConceptos(rendicionId: string): Promise<ApiResponse<number>> {
+  const { data, error } = await partnerRawRpc()('partner_rendicion_conceptos_seed', {
+    p_rendicion_id: rendicionId,
+  });
+  if (error) return fail('PREND_SEED', error.message, error);
+  return ok(Number(data ?? 0));
+}
+
+export interface ConceptoUpsertInput {
+  rendicionId: string;
+  conceptoId?: string | null;
+  tipo: ConceptoTipo;
+  descripcion: string;
+  monto: number;
+  flujo: FlujoPago;
+  cajaDestinoId?: string | null;
+  orden?: number;
+}
+
+export async function upsertConcepto(
+  input: ConceptoUpsertInput,
+): Promise<ApiResponse<string>> {
+  const { data, error } = await partnerRawRpc()('partner_rendicion_concepto_upsert', {
+    p_rendicion_id: input.rendicionId,
+    p_concepto_id: input.conceptoId ?? null,
+    p_tipo: input.tipo,
+    p_descripcion: input.descripcion,
+    p_monto: input.monto,
+    p_flujo: input.flujo,
+    p_caja_destino_id: input.cajaDestinoId ?? null,
+    p_orden: input.orden ?? 0,
+  });
+  if (error) return fail('PREND_CONCEPTO_UPSERT', error.message, error);
+  return ok(String(data ?? ''));
+}
+
+export async function deleteConcepto(conceptoId: string): Promise<ApiResponse<true>> {
+  const { error } = await partnerRawRpc()('partner_rendicion_concepto_delete', {
+    p_concepto_id: conceptoId,
+  });
+  if (error) return fail('PREND_CONCEPTO_DEL', error.message, error);
+  return ok(true);
+}
+
+export interface RegistrarPagoInput {
+  rendicionId: string;
+  conceptoId?: string | null;
+  monto: number;
+  fecha?: string | null;
+  flujo: FlujoPago;
+  cajaDestinoId?: string | null;
+  descripcionSufijo?: string | null;
+}
+
+export async function registrarPago(
+  input: RegistrarPagoInput,
+): Promise<ApiResponse<string>> {
+  const { data, error } = await partnerRawRpc()('partner_rendicion_registrar_pago', {
+    p_rendicion_id: input.rendicionId,
+    p_concepto_id: input.conceptoId ?? null,
+    p_monto: input.monto,
+    p_fecha: input.fecha ?? null,
+    p_flujo: input.flujo,
+    p_caja_destino_id: input.cajaDestinoId ?? null,
+    p_descripcion_sufijo: input.descripcionSufijo ?? null,
+  });
+  if (error) return fail('PREND_PAGO', error.message, error);
+  return ok(String(data ?? ''));
+}
+
+export async function revertirPago(
+  pagoId: string,
+  motivo?: string | null,
+): Promise<ApiResponse<true>> {
+  const { error } = await partnerRawRpc()('partner_rendicion_revertir_pago', {
+    p_pago_id: pagoId,
+    p_motivo: motivo ?? null,
+  });
+  if (error) return fail('PREND_PAGO_REV', error.message, error);
+  return ok(true);
+}
+
+// Devuelve ok(true) si reabrió; ok(false) si está bloqueada por pagos activos
+// (para que la UI ofrezca el modal de reversión). Otros errores → fail.
+export async function reabrirRendicion(
+  rendicionId: string,
+): Promise<ApiResponse<boolean>> {
+  const { error } = await partnerRawRpc()('partner_rendicion_reabrir', {
+    p_rendicion_id: rendicionId,
+  });
+  if (error) {
+    const bloqueada =
+      error.code === 'P0001' || /asentado|revertilos/i.test(error.message);
+    if (bloqueada) return ok(false);
+    return fail('PREND_REABRIR', error.message, error);
+  }
+  return ok(true);
 }
 
 // ============================================================================

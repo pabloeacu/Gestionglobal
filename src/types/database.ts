@@ -6599,6 +6599,185 @@ export type Database = {
           },
         ]
       }
+      partner_rendicion_conceptos: {
+        Row: {
+          caja_destino_id: string | null
+          created_at: string
+          created_by: string | null
+          descripcion: string
+          es_auto: boolean
+          flujo: string
+          id: string
+          monto: number
+          orden: number
+          rendicion_id: string
+          tipo: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          caja_destino_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          descripcion: string
+          es_auto?: boolean
+          flujo?: string
+          id?: string
+          monto?: number
+          orden?: number
+          rendicion_id: string
+          tipo?: string
+          updated_at?: string
+        }
+        Update: {
+          caja_destino_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          descripcion?: string
+          es_auto?: boolean
+          flujo?: string
+          id?: string
+          monto?: number
+          orden?: number
+          rendicion_id?: string
+          tipo?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "partner_rendicion_conceptos_caja_destino_id_fkey"
+            columns: ["caja_destino_id"]
+            isOneToOne: false
+            referencedRelation: "cajas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_conceptos_caja_destino_id_fkey"
+            columns: ["caja_destino_id"]
+            isOneToOne: false
+            referencedRelation: "cajas_con_saldo"
+            referencedColumns: ["caja_id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_conceptos_rendicion_id_fkey"
+            columns: ["rendicion_id"]
+            isOneToOne: false
+            referencedRelation: "partner_rendiciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      partner_rendicion_pagos: {
+        Row: {
+          caja_destino_id: string | null
+          caja_id: string
+          concepto_id: string | null
+          created_at: string
+          created_by: string | null
+          descripcion: string | null
+          estado: string
+          fecha: string
+          flujo: string
+          id: string
+          monto: number
+          motivo_reversion: string | null
+          movimiento_id: string | null
+          rendicion_id: string
+          revertido_at: string | null
+          revertido_por: string | null
+          transferencia_pair_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          caja_destino_id?: string | null
+          caja_id: string
+          concepto_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          descripcion?: string | null
+          estado?: string
+          fecha?: string
+          flujo?: string
+          id?: string
+          monto: number
+          motivo_reversion?: string | null
+          movimiento_id?: string | null
+          rendicion_id: string
+          revertido_at?: string | null
+          revertido_por?: string | null
+          transferencia_pair_id?: string | null
+        }
+        Update: {
+          caja_destino_id?: string | null
+          caja_id?: string
+          concepto_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          descripcion?: string | null
+          estado?: string
+          fecha?: string
+          flujo?: string
+          id?: string
+          monto?: number
+          motivo_reversion?: string | null
+          movimiento_id?: string | null
+          rendicion_id?: string
+          revertido_at?: string | null
+          revertido_por?: string | null
+          transferencia_pair_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "partner_rendicion_pagos_caja_destino_id_fkey"
+            columns: ["caja_destino_id"]
+            isOneToOne: false
+            referencedRelation: "cajas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_pagos_caja_destino_id_fkey"
+            columns: ["caja_destino_id"]
+            isOneToOne: false
+            referencedRelation: "cajas_con_saldo"
+            referencedColumns: ["caja_id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_pagos_caja_id_fkey"
+            columns: ["caja_id"]
+            isOneToOne: false
+            referencedRelation: "cajas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_pagos_caja_id_fkey"
+            columns: ["caja_id"]
+            isOneToOne: false
+            referencedRelation: "cajas_con_saldo"
+            referencedColumns: ["caja_id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_pagos_concepto_id_fkey"
+            columns: ["concepto_id"]
+            isOneToOne: false
+            referencedRelation: "partner_rendicion_conceptos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_pagos_movimiento_id_fkey"
+            columns: ["movimiento_id"]
+            isOneToOne: false
+            referencedRelation: "movimientos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_rendicion_pagos_rendicion_id_fkey"
+            columns: ["rendicion_id"]
+            isOneToOne: false
+            referencedRelation: "partner_rendiciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       partner_rendiciones: {
         Row: {
           cancelada_at: string | null
@@ -12972,6 +13151,31 @@ export type Database = {
           total_ingresos_brutos: number
         }[]
       }
+      partner_rendicion_concepto_delete: {
+        Args: { p_concepto_id: string }
+        Returns: undefined
+      }
+      partner_rendicion_concepto_upsert: {
+        Args: {
+          p_caja_destino_id?: string
+          p_concepto_id: string
+          p_descripcion: string
+          p_flujo: string
+          p_monto: number
+          p_orden?: number
+          p_rendicion_id: string
+          p_tipo: string
+        }
+        Returns: string
+      }
+      partner_rendicion_conceptos_seed: {
+        Args: { p_rendicion_id: string }
+        Returns: number
+      }
+      partner_rendicion_liquidacion_get: {
+        Args: { p_rendicion_id: string }
+        Returns: Json
+      }
       partner_rendicion_movimientos: {
         Args: { p_desde?: string; p_hasta?: string }
         Returns: {
@@ -12987,9 +13191,33 @@ export type Database = {
           tipo: string
         }[]
       }
+      partner_rendicion_reabrir: {
+        Args: { p_rendicion_id: string }
+        Returns: undefined
+      }
+      partner_rendicion_recompute_estado: {
+        Args: { p_rendicion_id: string }
+        Returns: string
+      }
+      partner_rendicion_registrar_pago: {
+        Args: {
+          p_caja_destino_id?: string
+          p_concepto_id: string
+          p_descripcion_sufijo?: string
+          p_fecha?: string
+          p_flujo?: string
+          p_monto: number
+          p_rendicion_id: string
+        }
+        Returns: string
+      }
       partner_rendicion_resumen_pago: {
         Args: { p_rendicion_id: string }
         Returns: Json
+      }
+      partner_rendicion_revertir_pago: {
+        Args: { p_motivo?: string; p_pago_id: string }
+        Returns: undefined
       }
       partner_sabana: {
         Args: { p_desde?: string; p_hasta?: string; p_partner_id?: string }
