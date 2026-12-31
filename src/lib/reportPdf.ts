@@ -31,8 +31,23 @@ export interface GenerateReportPdfInput<T> {
   headerExtra?: ReactNode;
   /** Filas en la primera página (default = ROWS_PER_PAGE). Bajalo si hay headerExtra alto. */
   firstPageRows?: number;
+  /**
+   * DGG-295 · páginas-resumen DEDICADAS antes del detalle. Cada nodo = una página A4
+   * propia (sin tabla), para resúmenes altos que no entran junto a la tabla ni en una
+   * sola página (A4 es `overflow:hidden`). Los KPIs van sólo en la primera página-resumen.
+   * El detalle (`rows`) arranca después, paginado normal (28/pág). Si se pasa (no vacío),
+   * `firstPageRows` y `headerExtra` se ignoran. Aditivo: los demás reportes no lo usan.
+   */
+  summaryPages?: ReactNode[];
   columns: ReportColumn<T>[];
   rows: T[];
+}
+
+interface PlannedPage {
+  kpis: ReportKpi[];
+  headerExtra: ReactNode;
+  isSummary: boolean;
+  rows: unknown[];
 }
 
 async function esperarRecursos(node: HTMLElement): Promise<void> {
@@ -57,16 +72,50 @@ async function esperarRecursos(node: HTMLElement): Promise<void> {
 export async function generateReportPdf<T>(
   input: GenerateReportPdfInput<T>,
 ): Promise<void> {
-  const firstPageRows = input.firstPageRows ?? ROWS_PER_PAGE;
-  // página 1 toma firstPageRows; las siguientes, ROWS_PER_PAGE.
-  const restRows = Math.max(0, input.rows.length - firstPageRows);
-  const totalPaginas = Math.max(1, 1 + Math.ceil(restRows / ROWS_PER_PAGE));
   const fechaGeneracion = new Date();
-  const sliceFor = (p: number): T[] => {
-    if (p === 0) return input.rows.slice(0, firstPageRows);
-    const start = firstPageRows + (p - 1) * ROWS_PER_PAGE;
-    return input.rows.slice(start, start + ROWS_PER_PAGE);
-  };
+  const summaryPages = input.summaryPages ?? [];
+  const plannedPages: PlannedPage[] = [];
+
+  if (summaryPages.length > 0) {
+    // DGG-295 · N páginas-resumen dedicadas (sin tabla) + detalle paginado 28/pág.
+    summaryPages.forEach((node, i) => {
+      plannedPages.push({
+        kpis: i === 0 ? (input.kpis ?? []) : [],
+        headerExtra: node,
+        isSummary: true,
+        rows: [],
+      });
+    });
+    for (let start = 0; start < input.rows.length; start += ROWS_PER_PAGE) {
+      plannedPages.push({
+        kpis: [],
+        headerExtra: undefined,
+        isSummary: false,
+        rows: input.rows.slice(start, start + ROWS_PER_PAGE),
+      });
+    }
+  } else {
+    // Comportamiento histórico: headerExtra + firstPageRows conviven con la tabla en la pág. 1.
+    const firstPageRows = input.firstPageRows ?? ROWS_PER_PAGE;
+    const restRows = Math.max(0, input.rows.length - firstPageRows);
+    const detailPaginas = 1 + Math.ceil(restRows / ROWS_PER_PAGE);
+    for (let p = 0; p < detailPaginas; p++) {
+      const rows =
+        p === 0
+          ? input.rows.slice(0, firstPageRows)
+          : input.rows.slice(
+              firstPageRows + (p - 1) * ROWS_PER_PAGE,
+              firstPageRows + (p - 1) * ROWS_PER_PAGE + ROWS_PER_PAGE,
+            );
+      plannedPages.push({
+        kpis: p === 0 ? (input.kpis ?? []) : [],
+        headerExtra: p === 0 ? input.headerExtra : undefined,
+        isSummary: false,
+        rows,
+      });
+    }
+  }
+  const totalPaginas = plannedPages.length;
 
   // Container offscreen
   const container = document.createElement('div');
@@ -90,18 +139,18 @@ export async function generateReportPdf<T>(
 
   try {
     for (let p = 0; p < totalPaginas; p++) {
-      const pageRows = sliceFor(p);
+      const page = plannedPages[p]!;
 
       root.render(
         createElement(ReportPdfTemplate, {
           titulo: input.titulo,
           subtitulo: input.subtitulo,
           filtros: input.filtros,
-          // KPIs y bloque libre solo en la primera página
-          kpis: p === 0 ? input.kpis : [],
-          headerExtra: p === 0 ? input.headerExtra : undefined,
+          kpis: page.kpis,
+          headerExtra: page.headerExtra,
+          isSummary: page.isSummary,
           columns: input.columns,
-          rows: pageRows,
+          rows: page.rows,
           pagina: p + 1,
           totalPaginas,
           fechaGeneracion,

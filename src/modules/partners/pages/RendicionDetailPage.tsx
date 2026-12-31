@@ -23,6 +23,8 @@ import { formatDateLong } from '@/lib/dates';
 import { cn } from '@/lib/cn';
 import { RendicionResumenCard } from '../components/RendicionResumenCard';
 import { RendicionDevengado } from '../components/RendicionDevengado';
+import { RendicionTotales } from '../components/RendicionTotales';
+import { RendicionCostosRubro } from '../components/RendicionCostosRubro';
 import {
   getRendicion,
   getRendicionResumenPago,
@@ -178,10 +180,37 @@ export function RendicionDetailPage() {
     if (!data || !resumenPago) return;
     setExporting(true);
     try {
-      const { rendicion, partner } = data;
+      const { rendicion, partner, atribuciones } = data;
       const est = rendicion.estado as RendicionEstado;
       const periodo = `${formatDateLong(rendicion.periodo_desde)} → ${formatDateLong(rendicion.periodo_hasta)}`;
       const rows = [...grouped.ingresos, ...grouped.costos];
+      const tieneCostos =
+        resumenPago.costos_atribuidos > 0 || atribuciones.some((a) => a.tipo === 'costo');
+      // DGG-295 · páginas-resumen dedicadas (la hoja A4 es overflow:hidden y los
+      // cuadros no entran todos en una sola sin recortarse):
+      //   pág. 1 = KPIs + totales/utilidad/reparto 50/50;
+      //   pág. 2 = devengado vs pagado + composición de costos por rubro.
+      // El detalle línea por línea arranca en la página siguiente.
+      const summaryPages: React.ReactNode[] = [
+        <RendicionTotales
+          key="totales"
+          rendicion={rendicion}
+          resumen={resumenPago}
+          partnerNombre={partner?.nombre_legal ?? null}
+          variant="pdf"
+        />,
+      ];
+      if (tieneCostos) {
+        summaryPages.push(
+          <div
+            key="devengado-rubros"
+            style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+          >
+            <RendicionDevengado resumen={resumenPago} variant="pdf" />
+            <RendicionCostosRubro atribuciones={atribuciones} variant="pdf" />
+          </div>,
+        );
+      }
       await generateReportPdf<AtribucionListItem>({
         filename: `rendicion-${partner?.slug ?? 'partner'}-${rendicion.periodo_desde}`,
         titulo: `Rendición · ${partner?.nombre_legal ?? ''}`.trim(),
@@ -193,8 +222,7 @@ export function RendicionDetailPage() {
           { label: 'GG ya pagó', value: fmtMoneda(resumenPago.costo_pagado_atribuido), tone: 'emerald' },
           { label: 'Neto a rendir', value: fmtMoneda(resumenPago.neto), tone: resumenPago.neto >= 0 ? 'emerald' : 'rose' },
         ],
-        headerExtra: <RendicionDevengado resumen={resumenPago} variant="pdf" />,
-        firstPageRows: 9,
+        summaryPages,
         columns: [
           { key: 'tipo', label: 'Tipo', format: (a) => (a.tipo === 'ingreso' ? 'Ingreso' : 'Costo') },
           { key: 'detalle', label: 'Detalle', format: (a) => atribDetalle(a) },
@@ -314,10 +342,20 @@ export function RendicionDetailPage() {
 
       <RendicionResumenCard rendicion={rendicion} />
 
+      {/* DGG-295 · totales 100% + puente de utilidad + reparto 50/50 */}
+      <RendicionTotales
+        rendicion={rendicion}
+        resumen={resumenPago}
+        partnerNombre={partner?.nombre_legal ?? null}
+      />
+
       {/* DGG-250 · exposición devengado vs pagado + gráficos (sólo si hay costos) */}
       {resumenPago && resumenPago.costos_atribuidos > 0 && (
         <RendicionDevengado resumen={resumenPago} />
       )}
+
+      {/* DGG-295 · composición de costos por rubro */}
+      <RendicionCostosRubro atribuciones={atribuciones} />
 
       {/* Detalle de atribuciones agrupado */}
       <section className="space-y-4">

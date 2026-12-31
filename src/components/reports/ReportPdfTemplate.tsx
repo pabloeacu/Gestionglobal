@@ -40,6 +40,8 @@ export interface ReportPdfTemplateProps<T = Record<string, unknown>> {
   kpis?: ReportKpi[];
   /** DGG-250 · bloque libre (paneles/gráficos) entre los KPIs y la tabla. Sólo página 1. */
   headerExtra?: ReactNode;
+  /** DGG-295 · página-resumen dedicada: oculta la tabla (y su empty-state) por completo. */
+  isSummary?: boolean;
   columns: ReportColumn<T>[];
   rows: T[];
   pagina?: number;
@@ -61,6 +63,7 @@ export function ReportPdfTemplate<T>({
   filtros = [],
   kpis = [],
   headerExtra,
+  isSummary = false,
   columns,
   rows,
   pagina = 1,
@@ -226,8 +229,11 @@ export function ReportPdfTemplate<T>({
       {/* DGG-250 · bloque libre (paneles/gráficos), sólo primera página */}
       {headerExtra && <div style={{ marginBottom: 16 }}>{headerExtra}</div>}
 
-      {/* Tabla */}
+      {/* Tabla · se omite en una página-resumen dedicada (isSummary), y también en
+          una página de 0 filas que no es la última (p.ej. firstPageRows=0): sin
+          header ni "no hay datos". */}
       <div style={{ flex: 1, overflow: 'hidden' }}>
+        {!isSummary && (rows.length > 0 || pagina >= totalPaginas) && (
         <table
           style={{
             width: '100%',
@@ -301,6 +307,7 @@ export function ReportPdfTemplate<T>({
             )}
           </tbody>
         </table>
+        )}
       </div>
 
       {/* Footer */}
