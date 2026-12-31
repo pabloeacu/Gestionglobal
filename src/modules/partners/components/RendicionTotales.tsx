@@ -78,6 +78,19 @@ export function RendicionTotales({ rendicion, resumen, partnerNombre, variant = 
 
   const utilTone = utilidad >= 0;
 
+  // En PDF la grilla es fija (contenedor 794px, overflow:hidden → siempre entra);
+  // en pantalla usa breakpoints de viewport para no desbordar en mobile (las media
+  // queries de Tailwind seguirían al viewport, no al contenedor, y romperían el PDF
+  // en un teléfono → por eso el PDF va con grilla inline fija).
+  const grid3Props =
+    variant === 'pdf'
+      ? { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 16 } as React.CSSProperties }
+      : { className: 'grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4' };
+  const grid2Props =
+    variant === 'pdf'
+      ? { style: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 } as React.CSSProperties }
+      : { className: 'grid grid-cols-1 sm:grid-cols-2 gap-2.5' };
+
   return (
     <section style={wrapStyle}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
@@ -87,7 +100,7 @@ export function RendicionTotales({ rendicion, resumen, partnerNombre, variant = 
       </div>
 
       {/* Puente: ingresos − costos = utilidad */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 16 }}>
+      <div {...grid3Props}>
         <TotalCard label="Total de ingresos" value={fmtMoneda(ingresos)} />
         <TotalCard label="(−) Total de costos" value={fmtMoneda(costos)} />
         <TotalCard
@@ -134,7 +147,7 @@ export function RendicionTotales({ rendicion, resumen, partnerNombre, variant = 
       <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: COLOR.muted, margin: '0 0 10px 0' }}>
         {hayUtilidad ? 'Reparto de la utilidad' : 'Resultado del período'}
       </p>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+      <div {...grid2Props}>
         <ShareCard
           dot={COLOR.emerald}
           nombre={partnerNombre || 'El partner'}
