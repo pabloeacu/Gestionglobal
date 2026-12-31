@@ -450,7 +450,7 @@ export async function listAtribuciones(
     .from('partner_atribuciones')
     .select(
       `*,
-       comprobantes(id, tipo, numero, total, fecha),
+       comprobantes(id, tipo, numero, total, fecha, receptor_razon_social, items_comprobantes(descripcion)),
        movimientos(id, fecha, monto, descripcion, tipo),
        egresos(id, proveedor_nombre, concepto, total, saldo_pendiente, estado_pago, fecha, vencimiento)`,
     )
@@ -471,6 +471,8 @@ export async function listAtribuciones(
       numero: number | null;
       total: number;
       fecha: string;
+      receptor_razon_social: string | null;
+      items_comprobantes: { descripcion: string | null }[] | null;
     } | null;
     movimientos: {
       id: string;
@@ -508,8 +510,20 @@ export async function listAtribuciones(
     )
     .map((r) => ({
       ...(r as PartnerAtribucionRow),
+      // DGG-295 · detalle legible del ingreso: apellido/nombre del alumno (receptor)
+      // + tipo de curso (descripción del ítem, coincide con el trámite). Fallback al
+      // identificador del comprobante si el comprobante no trae receptor/ítem.
       comprobante_resumen: r.comprobantes
-        ? `${r.comprobantes.tipo} ${r.comprobantes.numero ?? '—'} · $${r.comprobantes.total}`
+        ? (() => {
+            const receptor = r.comprobantes.receptor_razon_social?.trim();
+            const curso = (r.comprobantes.items_comprobantes ?? [])
+              .map((it) => it.descripcion?.trim())
+              .find((d): d is string => !!d);
+            const partes = [receptor, curso].filter(Boolean);
+            return partes.length > 0
+              ? partes.join(' · ')
+              : `${r.comprobantes.tipo} ${r.comprobantes.numero ?? '—'} · $${r.comprobantes.total}`;
+          })()
         : null,
       movimiento_resumen: r.movimientos
         ? `${r.movimientos.fecha} · $${r.movimientos.monto} · ${r.movimientos.descripcion ?? ''}`.trim()

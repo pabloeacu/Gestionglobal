@@ -92,9 +92,13 @@ export function RendicionCostosRubro({ atribuciones, variant = 'screen' }: Props
           {filas.map((f) => (
             <tr key={f.rubro} style={{ borderTop: `1px solid ${COLOR.line}` }}>
               <td style={{ padding: '7px 4px' }}>
-                <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: RUBRO_COLOR[f.rubro], marginRight: 8, verticalAlign: 'middle' }} />
-                <span style={{ color: COLOR.ink }}>{RUBRO_LABEL[f.rubro]}</span>
-                <span style={{ color: COLOR.muted }}> · {f.count}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: RUBRO_COLOR[f.rubro], flex: '0 0 auto' }} />
+                  <span style={{ color: COLOR.ink }}>
+                    {RUBRO_LABEL[f.rubro]}
+                    <span style={{ color: COLOR.muted }}> · {f.count}</span>
+                  </span>
+                </span>
               </td>
               <td style={{ padding: '7px 4px', textAlign: 'right', color: COLOR.muted, fontVariantNumeric: 'tabular-nums', width: 54 }}>
                 {Math.round(f.pct)}%

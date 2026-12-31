@@ -39,6 +39,18 @@ export interface GenerateReportPdfInput<T> {
    * `firstPageRows` y `headerExtra` se ignoran. Aditivo: los demás reportes no lo usan.
    */
   summaryPages?: ReactNode[];
+  /**
+   * DGG-295 · en qué página-resumen va el KPI strip (default 0 = la primera).
+   * Útil cuando los KPIs pertenecen conceptualmente a una página-resumen distinta
+   * de la primera (ej. la primera muestra los totales 100% y los KPIs son al 50%).
+   */
+  summaryKpisPageIndex?: number;
+  /**
+   * DGG-295 · filas de detalle por página (default 28). Bajalo cuando el detalle
+   * tiene celdas multilínea (altura variable) que recortarían contra el borde A4
+   * `overflow:hidden` (E-GG-380). Sólo aplica cuando se usan `summaryPages`.
+   */
+  rowsPerPage?: number;
   columns: ReportColumn<T>[];
   rows: T[];
 }
@@ -77,21 +89,23 @@ export async function generateReportPdf<T>(
   const plannedPages: PlannedPage[] = [];
 
   if (summaryPages.length > 0) {
-    // DGG-295 · N páginas-resumen dedicadas (sin tabla) + detalle paginado 28/pág.
+    // DGG-295 · N páginas-resumen dedicadas (sin tabla) + detalle paginado.
+    const kpisPage = input.summaryKpisPageIndex ?? 0;
+    const rpp = input.rowsPerPage && input.rowsPerPage > 0 ? input.rowsPerPage : ROWS_PER_PAGE;
     summaryPages.forEach((node, i) => {
       plannedPages.push({
-        kpis: i === 0 ? (input.kpis ?? []) : [],
+        kpis: i === kpisPage ? (input.kpis ?? []) : [],
         headerExtra: node,
         isSummary: true,
         rows: [],
       });
     });
-    for (let start = 0; start < input.rows.length; start += ROWS_PER_PAGE) {
+    for (let start = 0; start < input.rows.length; start += rpp) {
       plannedPages.push({
         kpis: [],
         headerExtra: undefined,
         isSummary: false,
-        rows: input.rows.slice(start, start + ROWS_PER_PAGE),
+        rows: input.rows.slice(start, start + rpp),
       });
     }
   } else {

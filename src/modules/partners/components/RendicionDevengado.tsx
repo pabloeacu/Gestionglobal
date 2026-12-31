@@ -162,27 +162,31 @@ function DonaIngresoCosto({
   neto: number;
 }) {
   const total = Math.max(0, ingresos) + Math.max(0, costos);
-  const r = 52;
-  const cx = 66;
-  const cy = 66;
+  // Hueco más amplio (stroke 14 / r 58) + fuente del NETO adaptada al largo de la
+  // cifra → el importe NUNCA se recorta contra el anillo (E-GG-379).
+  const r = 58;
+  const cx = 75;
+  const cy = 75;
   const C = 2 * Math.PI * r;
   const fi = total > 0 ? Math.max(0, ingresos) / total : 0;
   const fc = total > 0 ? Math.max(0, costos) / total : 0;
   const netoColor = neto >= 0 ? COLOR.emeraldText : '#e11d48';
+  const netoStr = fmtMoneda(neto);
+  const netoFont = netoStr.length >= 13 ? 12 : netoStr.length >= 10 ? 14 : 16;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-      <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Ingresos versus costos atribuidos">
-        <circle cx={cx} cy={cy} r={r} fill="none" stroke={COLOR.line} strokeWidth="18" />
+      <svg width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="Ingresos versus costos atribuidos">
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke={COLOR.line} strokeWidth="14" />
         {total > 0 && (
           <>
             <circle
-              cx={cx} cy={cy} r={r} fill="none" stroke={COLOR.cyan} strokeWidth="18"
+              cx={cx} cy={cy} r={r} fill="none" stroke={COLOR.cyan} strokeWidth="14"
               strokeDasharray={`${fi * C} ${C}`}
               transform={`rotate(-90 ${cx} ${cy})`}
               strokeLinecap="butt"
             />
             <circle
-              cx={cx} cy={cy} r={r} fill="none" stroke={COLOR.amber} strokeWidth="18"
+              cx={cx} cy={cy} r={r} fill="none" stroke={COLOR.amber} strokeWidth="14"
               strokeDasharray={`${fc * C} ${C}`}
               strokeDashoffset={`${-fi * C}`}
               transform={`rotate(-90 ${cx} ${cy})`}
@@ -190,11 +194,11 @@ function DonaIngresoCosto({
             />
           </>
         )}
-        <text x={cx} y={cy - 4} textAnchor="middle" style={{ fontSize: 9, fill: COLOR.muted, letterSpacing: '0.08em' }}>
+        <text x={cx} y={cy - 7} textAnchor="middle" style={{ fontSize: 9, fill: COLOR.muted, letterSpacing: '0.08em' }}>
           NETO
         </text>
-        <text x={cx} y={cy + 13} textAnchor="middle" style={{ fontSize: 14, fontWeight: 700, fill: netoColor }}>
-          {fmtMoneda(neto)}
+        <text x={cx} y={cy + 13} textAnchor="middle" style={{ fontSize: netoFont, fontWeight: 700, fill: netoColor, fontVariantNumeric: 'tabular-nums' }}>
+          {netoStr}
         </text>
       </svg>
       <div style={{ display: 'flex', gap: 14, fontSize: 11, color: COLOR.muted }}>
@@ -225,12 +229,12 @@ function BarraPagadoPendiente({ pagado, pendiente }: { pagado: number; pendiente
         {pendW > 0 && <rect x={pagW} y="0" width={pendW} height={h} fill={COLOR.amber} />}
       </svg>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 11.5 }}>
-        <span style={{ color: COLOR.emeraldText, fontWeight: 600 }}>
-          <span style={{ display: 'inline-block', width: 9, height: 9, background: COLOR.emerald, marginRight: 5, verticalAlign: 'middle' }} />
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: COLOR.emeraldText, fontWeight: 600 }}>
+          <span style={{ display: 'inline-block', width: 9, height: 9, background: COLOR.emerald, flex: '0 0 auto' }} />
           Pagado {pctPag}% · {fmtMoneda(pagado)}
         </span>
-        <span style={{ color: COLOR.amberText, fontWeight: 600 }}>
-          <span style={{ display: 'inline-block', width: 9, height: 9, background: COLOR.amber, marginRight: 5, verticalAlign: 'middle' }} />
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: COLOR.amberText, fontWeight: 600 }}>
+          <span style={{ display: 'inline-block', width: 9, height: 9, background: COLOR.amber, flex: '0 0 auto' }} />
           Pendiente {pctPend}% · {fmtMoneda(pendiente)}
         </span>
       </div>

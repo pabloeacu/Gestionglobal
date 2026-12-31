@@ -2,7 +2,7 @@
 // (partner_mis_comprobantes / partner_mis_rendiciones) que ya filtran por
 // partner_id del profile. Visualización read-only — el partner no edita.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Loader2,
   Receipt,
@@ -10,8 +10,12 @@ import {
   Briefcase,
   CheckCircle2,
   FileCheck2,
+  BarChart3,
+  ChevronDown,
+  ChevronRight,
   X as XIcon,
 } from 'lucide-react';
+import { RendicionTotales } from '@/modules/partners/components/RendicionTotales';
 import { TrianglesAccent } from '@/components/brand/TrianglesAccent';
 import {
   fetchPartnerMisComprobantes,
@@ -44,9 +48,32 @@ export function PartnerPortalPage() {
   const [movs, setMovs] = useState<PartnerMovimientoRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [openFacturar, setOpenFacturar] = useState<PartnerComprobanteRow | null>(null);
+  // DGG-295 · gráficos del 100% colapsables (no ensucian la vista diaria de JL).
+  const [verTotales, setVerTotales] = useState(false);
   // #9 walkthrough · filtros de fecha
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
+
+  // DGG-295 · última rendición cerrada/pagada → base del resumen en totales (100%).
+  // `neto = ingresos_atribuidos − costos_atribuidos` (= la columna generada de la BD).
+  const rendTotales = useMemo(() => {
+    const cerradas = (rends ?? []).filter(
+      (r) => r.estado === 'cerrada' || r.estado === 'pagada',
+    );
+    if (cerradas.length === 0) return null;
+    const ultima = [...cerradas].sort((a, b) =>
+      a.periodo_desde < b.periodo_desde ? 1 : -1,
+    )[0]!;
+    return {
+      periodo_desde: ultima.periodo_desde,
+      periodo_hasta: ultima.periodo_hasta,
+      total_ingresos_brutos: Number(ultima.total_ingresos_brutos),
+      total_costos_brutos: Number(ultima.total_costos_brutos),
+      neto:
+        Number(ultima.total_ingresos_atribuidos) -
+        Number(ultima.total_costos_atribuidos),
+    };
+  }, [rends]);
 
   function pasaFiltro(fecha: string): boolean {
     if (desde && fecha < desde) return false;
@@ -106,6 +133,42 @@ export function PartnerPortalPage() {
 
         {!loading && (
           <>
+            {/* DGG-295 · Resumen en totales (100%) — colapsable para no ensuciar la
+                vista diaria, pero disponible si JL lo quiere ver. */}
+            {rendTotales && (
+              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setVerTotales((v) => !v)}
+                  aria-expanded={verTotales}
+                  className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left transition hover:bg-slate-50/60"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <BarChart3 size={18} className="shrink-0 text-brand-cyan" />
+                    <span className="block">
+                      <span className="kicker block text-brand-cyan">
+                        Resumen en totales (100%)
+                      </span>
+                      <span className="mt-0.5 block text-xs text-brand-muted">
+                        Ingresos − costos = utilidad, y el reparto 50/50 · período{' '}
+                        {fmtDate(rendTotales.periodo_desde)} → {fmtDate(rendTotales.periodo_hasta)}
+                      </span>
+                    </span>
+                  </span>
+                  {verTotales ? (
+                    <ChevronDown size={18} className="shrink-0 text-brand-muted" />
+                  ) : (
+                    <ChevronRight size={18} className="shrink-0 text-brand-muted" />
+                  )}
+                </button>
+                {verTotales && (
+                  <div className="border-t border-slate-100 p-6 pt-5">
+                    <RendicionTotales rendicion={rendTotales} partnerNombre="Tu parte" />
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* DGG-85 · Resumen de cuenta (sábana) — IDÉNTICO al de gerencia
                 (misma RPC partner_sabana + mismo componente) → paridad total. */}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

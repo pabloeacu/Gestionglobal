@@ -35,7 +35,11 @@ const COLOR = {
 };
 
 interface Props {
-  rendicion: PartnerRendicionRow;
+  /** Sólo se leen estos 3 campos → el portal del partner puede pasar un objeto mínimo. */
+  rendicion: Pick<
+    PartnerRendicionRow,
+    'total_ingresos_brutos' | 'total_costos_brutos' | 'neto'
+  >;
   /** Resumen devengado (para la línea pagado/adeudado del costo total). Opcional. */
   resumen?: RendicionResumenPago | null;
   /** Nombre del partner para la tarjeta de su parte. */

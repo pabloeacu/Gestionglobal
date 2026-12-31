@@ -8,6 +8,8 @@ import {
   FileDown,
   Check,
   AlertTriangle,
+  ArrowDownCircle,
+  ArrowUpCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -65,6 +67,27 @@ function atribDetalle(a: AtribucionListItem): string {
     return suf ? `${a.egreso_resumen} · ${suf}` : a.egreso_resumen;
   }
   return a.comprobante_resumen ?? a.movimiento_resumen ?? '—';
+}
+
+// DGG-295 · celda "Tipo" del PDF: ícono lucide coloreado + palabra (verde=ingreso,
+// rojo=egreso). Estilos inline → html2canvas lo captura igual que en pantalla.
+function TipoCell({ tipo }: { tipo: string }) {
+  const ing = tipo === 'ingreso';
+  const Icon = ing ? ArrowDownCircle : ArrowUpCircle;
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        fontWeight: 600,
+        color: ing ? '#047857' : '#be123c',
+      }}
+    >
+      <Icon size={14} color={ing ? '#10b981' : '#e11d48'} strokeWidth={2.4} style={{ flex: '0 0 auto' }} />
+      {ing ? 'Ingreso' : 'Costo'}
+    </span>
+  );
 }
 
 export function RendicionDetailPage() {
@@ -187,28 +210,24 @@ export function RendicionDetailPage() {
       const tieneCostos =
         resumenPago.costos_atribuidos > 0 || atribuciones.some((a) => a.tipo === 'costo');
       // DGG-295 · páginas-resumen dedicadas (la hoja A4 es overflow:hidden y los
-      // cuadros no entran todos en una sola sin recortarse):
-      //   pág. 1 = KPIs + totales/utilidad/reparto 50/50;
-      //   pág. 2 = devengado vs pagado + composición de costos por rubro.
+      // cuadros no entran todos en una sola sin recortarse). El 100% ENCABEZA:
+      //   pág. 1 = totales/utilidad/reparto 50/50 + composición de costos por rubro (100%);
+      //   pág. 2 = exposición al 50% (KPIs atribuidos + devengado vs pagado).
       // El detalle línea por línea arranca en la página siguiente.
       const summaryPages: React.ReactNode[] = [
-        <RendicionTotales
-          key="totales"
-          rendicion={rendicion}
-          resumen={resumenPago}
-          partnerNombre={partner?.nombre_legal ?? null}
-          variant="pdf"
-        />,
+        <div key="totales-rubros" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <RendicionTotales
+            rendicion={rendicion}
+            resumen={resumenPago}
+            partnerNombre={partner?.nombre_legal ?? null}
+            variant="pdf"
+          />
+          <RendicionCostosRubro atribuciones={atribuciones} variant="pdf" />
+        </div>,
       ];
       if (tieneCostos) {
         summaryPages.push(
-          <div
-            key="devengado-rubros"
-            style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
-          >
-            <RendicionDevengado resumen={resumenPago} variant="pdf" />
-            <RendicionCostosRubro atribuciones={atribuciones} variant="pdf" />
-          </div>,
+          <RendicionDevengado key="devengado" resumen={resumenPago} variant="pdf" />,
         );
       }
       await generateReportPdf<AtribucionListItem>({
@@ -223,8 +242,14 @@ export function RendicionDetailPage() {
           { label: 'Neto a rendir', value: fmtMoneda(resumenPago.neto), tone: resumenPago.neto >= 0 ? 'emerald' : 'rose' },
         ],
         summaryPages,
+        // Los KPIs son al 50% → van en la pág. 2 (la exposición al 50%), no en la
+        // pág. 1 que encabeza con los totales 100%. Si no hay costos, no hay pág. 2.
+        summaryKpisPageIndex: tieneCostos ? 1 : 0,
+        // Detalle con celdas multilínea (alumno · curso / proveedor · concepto) →
+        // 18 filas/pág para que ninguna fila se recorte contra el borde A4 (E-GG-380).
+        rowsPerPage: 18,
         columns: [
-          { key: 'tipo', label: 'Tipo', format: (a) => (a.tipo === 'ingreso' ? 'Ingreso' : 'Costo') },
+          { key: 'tipo', label: 'Tipo', format: (a) => <TipoCell tipo={a.tipo} /> },
           { key: 'detalle', label: 'Detalle', format: (a) => atribDetalle(a) },
           { key: 'monto_base', label: 'Base', align: 'right', format: (a) => fmtMoneda(a.monto_base) },
           { key: 'porcentaje', label: '%', align: 'right', format: (a) => fmtPct(a.porcentaje) },
@@ -340,34 +365,35 @@ export function RendicionDetailPage() {
         </div>
       </section>
 
-      <RendicionResumenCard rendicion={rendicion} />
-
-      {/* DGG-295 · totales 100% + puente de utilidad + reparto 50/50 */}
+      {/* DGG-295 · el 100% encabeza: totales + puente de utilidad + reparto 50/50 */}
       <RendicionTotales
         rendicion={rendicion}
         resumen={resumenPago}
         partnerNombre={partner?.nombre_legal ?? null}
       />
 
+      {/* DGG-295 · composición de costos por rubro (también 100%) */}
+      <RendicionCostosRubro atribuciones={atribuciones} />
+
+      {/* La exposición al 50% va debajo del resumen en totales */}
+      <RendicionResumenCard rendicion={rendicion} />
+
       {/* DGG-250 · exposición devengado vs pagado + gráficos (sólo si hay costos) */}
       {resumenPago && resumenPago.costos_atribuidos > 0 && (
         <RendicionDevengado resumen={resumenPago} />
       )}
 
-      {/* DGG-295 · composición de costos por rubro */}
-      <RendicionCostosRubro atribuciones={atribuciones} />
-
       {/* Detalle de atribuciones agrupado */}
       <section className="space-y-4">
         <AtribGroup
           title="Ingresos"
-          icon={null}
+          icon={ArrowDownCircle}
           tone="emerald"
           items={grouped.ingresos}
         />
         <AtribGroup
           title="Costos"
-          icon={null}
+          icon={ArrowUpCircle}
           tone="amber"
           items={grouped.costos}
         />
@@ -394,7 +420,7 @@ const GROUP_TONE: Record<GroupProps['tone'], string> = {
   amber: 'border-amber-200 bg-amber-50 text-amber-700',
 };
 
-function AtribGroup({ title, tone, items }: GroupProps) {
+function AtribGroup({ title, icon: Icon, tone, items }: GroupProps) {
   if (items.length === 0) return null;
   const total = items.reduce((acc, a) => acc + Number(a.monto_atribuido ?? 0), 0);
   return (
@@ -405,7 +431,8 @@ function AtribGroup({ title, tone, items }: GroupProps) {
           GROUP_TONE[tone],
         )}
       >
-        <span>
+        <span className="inline-flex items-center gap-1.5">
+          {Icon && <Icon size={16} className="shrink-0" />}
           {title} <span className="opacity-70">({items.length})</span>
         </span>
         <span className="font-display text-lg">{fmtMoneda(total)}</span>
