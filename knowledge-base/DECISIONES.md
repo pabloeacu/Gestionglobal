@@ -10522,3 +10522,47 @@ con tag cyan "Pago de esta rendición", consola sin errores. Verificado por SQL 
 `identificado` (devengado intacto). Mobile: estructura responsive verificada en código (flex-wrap, grid
 sm:cols, tablas en overflow-x-auto); el 360px-live no es alcanzable en el Chrome logueado (piso de ventana
 606px, sin emulación) — reportado honesto. Commits 8d77a34 (F2A) · 4ab6cf1 (F2B) · 9460bd6 (F2C).
+
+## DGG-295 · Rediseño conceptual de la liquidación — Fase 1 (modelo correcto de la rendición)
+**Fecha:** 2026-12-31. **Contexto:** pensado CON Pablo en modo conceptual + validado por 3 agentes
+especialistas (contable / alianzas-JV / data-model). Capitaliza el modelo real de la alianza
+GG↔FundPlata: **FundPlata sólo aporta la habilitación del certificado; GG pone toda la logística y
+costea TODO**. Utilidad = ingresos − costos, 50/50. Toda la facturación entra a la caja bancaria del
+partner; al cerrar, esa caja debe distribuir todo y **quedar en $0**: utilidad 50/50 + **devolución a
+GG de los costos que GG financió**.
+
+**Decisiones de Pablo (a/b/c + extra):**
+- **(a)** El reembolso a GG es el costo COMPLETO que GG financió (GG después le paga a los proveedores
+  lo que aún adeuda ~$5,09M). Confirmado: FunPlata gira el costo completo, no sólo lo ya desembolsado.
+- **(b)** La alianza **comparte todo, incluidas pérdidas** (50/50). En la práctica siempre fue
+  positiva; no existe ningún período negativo. **Decisión de scope:** la semilla queda defensiva
+  (utilidades floored a 0, el reembolso se lleva el remanente de caja hacia GG); el flujo de "aporte
+  del partner por su 50% de la pérdida" es una **extensión aditiva futura** a construir recién si un
+  período cierra en negativo (hoy inconstruible/intesteable sin datos reales — se evita sobre-ingeniería).
+- **(c)** El invariante "caja → $0 al cierre" es un **CHECK informativo** (`partner_rendicion_cierre_check`),
+  **no un candado** que bloquee el cierre (hay excepciones legítimas: centavos de redondeo, obligaciones
+  de costo aún impagas, float a propósito).
+- **(extra)** La **semilla** de conceptos ahora sugiere a JL los conceptos correctos: reembolso =
+  `saldo_caja_snapshot − util_partner − util_gg` (deja la caja en $0), con rótulos que distinguen
+  **devolución de capital** (reembolso, NO es ganancia) de **utilidad** (ganancia 50/50).
+
+**Qué se hizo (migs 0824 + 0825, 100% aditivo — devengado intacto, verificado e2e):** semilla corregida
++ `cierre_check` + corrección de la rendición real `861fd55c` (reembolso $5M→$9.513.688,46 →
+**pagada_parcial**, pendiente $4.513.688,46 = saldo de caja; snapshot backfill $22.568.000) + rótulos
+claros + banner de conciliación de caja en el panel ("queda en $0 ✓" / "GG tiene a cobrar $X") + línea
+pedagógica (utilidad vs reembolso). Fan-out de `pagada_parcial` saldado (E-GG-391).
+
+**Precisión del centavo:** el reembolso $9.513.688,46 absorbe los 15c de redondeo de la utilidad de GG
+($6.527.155,92 real vs ,77 cargado) para que las 2 utilidades queden limpias (100% pagadas) y el
+reembolso = exactamente lo que falta en la caja. GG recibe el mismo total ($16.040.844,23) en cualquier marco.
+
+**DUDAS flaggeadas (no bloqueantes):**
+- **D-1 (by-design):** `cierre_check.caja_viva` usa el saldo COMPLETO de la caja del partner; la
+  proyección "$0" asume **1 caja dedicada por partner/JV** (cierto para FundPlata). Fase 3 (resumen
+  encapsulado por rendición) scopeará mejor.
+- **#15 (consistencia contable, decisión abierta):** los pagos reales del 861 salieron como `egreso`
+  plano de la caja del partner → el dinero que recibe GG ($16M) NO se registra como ingreso en una caja
+  de GG. Pablo ya dijo "no importa" (egreso o transferencia es indistinto); la semilla NUEVA defaultea
+  el reembolso a `transferencia_entre_cuentas` hacia la caja default de GG, y JL puede elegir el flujo
+  al pagar. Si se quiere que la caja de GG refleje el retorno de capital, pagar el $4,5M final (y, a
+  gusto, reclasificar los ya hechos) como transferencia.

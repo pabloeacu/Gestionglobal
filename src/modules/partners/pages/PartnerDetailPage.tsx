@@ -144,7 +144,7 @@ export function PartnerDetailPage() {
   // `neto`, así que la fila va directo a RendicionTotales.
   const rendTotales = useMemo(() => {
     const cerradas = rendiciones.filter(
-      (r) => r.estado === 'cerrada' || r.estado === 'pagada',
+      (r) => r.estado === 'cerrada' || r.estado === 'pagada_parcial' || r.estado === 'pagada',
     );
     if (cerradas.length === 0) return null;
     return (

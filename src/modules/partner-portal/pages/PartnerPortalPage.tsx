@@ -23,9 +23,12 @@ import {
   fetchPartnerMovimientos,
   partnerMarcarFacturado,
   subirFacturaPartner,
+  RENDICION_ESTADO_LABEL,
+  RENDICION_ESTADO_BADGE,
   type PartnerComprobanteRow,
   type PartnerRendicionResumen,
   type PartnerMovimientoRow,
+  type RendicionEstado,
 } from '@/services/api/partners';
 import { toast } from '@/lib/toast';
 import { humanizeError } from '@/lib/errors';
@@ -54,11 +57,13 @@ export function PartnerPortalPage() {
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
 
-  // DGG-295 · última rendición cerrada/pagada → base del resumen en totales (100%).
+  // DGG-295 · última rendición cerrada/liquidada → base del resumen en totales (100%).
   // `neto = ingresos_atribuidos − costos_atribuidos` (= la columna generada de la BD).
+  // Incluye 'pagada_parcial': una rendición en liquidación (pago a cuenta) sigue siendo
+  // una rendición cerrada válida para el resumen — omitirla la haría parpadear a oculta.
   const rendTotales = useMemo(() => {
     const cerradas = (rends ?? []).filter(
-      (r) => r.estado === 'cerrada' || r.estado === 'pagada',
+      (r) => r.estado === 'cerrada' || r.estado === 'pagada_parcial' || r.estado === 'pagada',
     );
     if (cerradas.length === 0) return null;
     const ultima = [...cerradas].sort((a, b) =>
@@ -352,7 +357,16 @@ export function PartnerPortalPage() {
                             <td className="py-2">
                               {fmtDate(r.periodo_desde)} → {fmtDate(r.periodo_hasta)}
                             </td>
-                            <td className="py-2 capitalize">{r.estado}</td>
+                            <td className="py-2">
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                  RENDICION_ESTADO_BADGE[r.estado as RendicionEstado] ??
+                                  'bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {RENDICION_ESTADO_LABEL[r.estado as RendicionEstado] ?? r.estado}
+                              </span>
+                            </td>
                             <td className="py-2 text-right">{fmtMoney(r.total_ingresos_brutos)}</td>
                             <td className="py-2 text-right text-emerald-700">{fmtMoney(r.total_ingresos_atribuidos)}</td>
                             <td className="py-2 text-right">{fmtMoney(r.total_costos_brutos)}</td>

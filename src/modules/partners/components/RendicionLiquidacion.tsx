@@ -10,6 +10,7 @@ import {
   Sparkles,
   RotateCcw,
   AlertTriangle,
+  CheckCircle2,
   ExternalLink,
   Loader2,
   Link2,
@@ -30,6 +31,7 @@ import {
 } from '@/components/common';
 import {
   getLiquidacion,
+  getCierreCheck,
   seedConceptos,
   upsertConcepto,
   deleteConcepto,
@@ -41,6 +43,7 @@ import {
   fmtMoneda,
   RENDICION_ESTADO_BADGE,
   RENDICION_ESTADO_LABEL,
+  type CierreCheck,
   type LiquidacionData,
   type RendicionConcepto,
   type RendicionPago,
@@ -61,9 +64,9 @@ interface Props {
 }
 
 const TIPO_LABEL: Record<ConceptoTipo, string> = {
-  utilidad_partner: 'Utilidad partner',
-  utilidad_gg: 'Utilidad GG',
-  reintegro_gg: 'Reintegro GG',
+  utilidad_partner: 'Utilidad · partner',
+  utilidad_gg: 'Utilidad · GG',
+  reintegro_gg: 'Reembolso a GG',
   otro: 'Otro',
 };
 
@@ -97,6 +100,7 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
   const confirm = useConfirm();
   const alert = useAlert();
   const [liq, setLiq] = useState<LiquidacionData | null>(null);
+  const [cierre, setCierre] = useState<CierreCheck | null>(null);
   const [cajas, setCajas] = useState<CajaConSaldoRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -116,10 +120,11 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const [resLiq, resCajas, resVinc] = await Promise.all([
+      const [resLiq, resCajas, resVinc, resChk] = await Promise.all([
         getLiquidacion(rendicion.id),
         getCajasConSaldo(),
         getEgresosVinculables(rendicion.id),
+        getCierreCheck(rendicion.id),
       ]);
       if (resLiq.ok) {
         setLiq(resLiq.data);
@@ -130,6 +135,7 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
       }
       if (resCajas.ok) setCajas(resCajas.data);
       setVinculables(resVinc.ok ? resVinc.data : []);
+      setCierre(resChk.ok ? resChk.data : null);
     } catch {
       // Rechazo a nivel fetch (red/timeout): no dejar el spinner colgado (C#4b).
       setLoadError(true);
@@ -290,6 +296,11 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
           <p className="mt-0.5 text-sm text-brand-muted">
             Conceptos a liquidar y pagos reales desde la caja del partner.
           </p>
+          <p className="mt-1 max-w-xl text-[11px] leading-snug text-brand-muted">
+            El 50/50 se reparte sobre la <b>utilidad</b> (ganancia), es decir{' '}
+            <b>después</b> de devolverle a GG los costos que financió. El{' '}
+            <b>reembolso</b> no es ganancia: es capital de GG que vuelve a GG.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -314,6 +325,41 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
         <TotalCell label="Pagado" value={totalPagado} tone="emerald" />
         <TotalCell label="Pendiente" value={pendiente} tone={pendiente > 0 ? 'rose' : 'muted'} />
       </div>
+
+      {/* Invariante de cierre: la caja del partner debería terminar en $0 (CHECK, no candado). */}
+      {cierre && !cierre.sin_caja && cierre.caja_viva != null && conceptos.length > 0 && (
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 border-t px-5 py-3 text-xs',
+            cierre.ok_cierre
+              ? 'border-emerald-100 bg-emerald-50/60 text-emerald-900'
+              : 'border-amber-100 bg-amber-50/70 text-amber-900',
+          )}
+        >
+          <div className="flex items-start gap-2">
+            {cierre.ok_cierre ? (
+              <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-600" />
+            )}
+            <span>
+              Caja del partner{' '}
+              <b className="tabular">{fmtMoneda(cierre.caja_viva ?? 0)}</b> → al terminar de
+              liquidar:{' '}
+              <b className="tabular">{fmtMoneda(cierre.caja_proyectada_post ?? 0)}</b>{' '}
+              {cierre.ok_cierre
+                ? '· queda en $0 ✓'
+                : '· debería quedar en $0 (revisá conceptos vs. saldo)'}
+            </span>
+          </div>
+          {cierre.pendiente_gg > 0.005 && (
+            <span className="font-semibold">
+              GG tiene a cobrar de {partner?.nombre_legal ?? 'el partner'}:{' '}
+              <span className="tabular">{fmtMoneda(cierre.pendiente_gg)}</span>
+            </span>
+          )}
+        </div>
+      )}
 
       {sinCaja && (
         <div className="flex items-start gap-2 border-t border-amber-100 bg-amber-50/60 px-5 py-3 text-xs text-amber-800">
@@ -368,8 +414,9 @@ export function RendicionLiquidacion({ rendicion, partner, onChanged }: Props) {
       ) : conceptos.length === 0 ? (
         <div className="px-5 py-8 text-center">
           <p className="text-sm text-brand-muted">
-            Todavía no hay conceptos. Generá los sugeridos (utilidad partner, utilidad GG y
-            reintegro de gastos) a partir de los totales de la rendición, o agregalos a mano.
+            Todavía no hay conceptos. Generá los sugeridos (utilidad 50% partner, utilidad 50% GG y
+            reembolso de costos financiados por GG) a partir de los totales de la rendición y el
+            saldo de la caja, o agregalos a mano.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button onClick={() => void onSeed()} disabled={busy || estado === 'cancelada'}>
@@ -711,9 +758,9 @@ function ConceptoEditor({
         <div className="grid grid-cols-2 gap-3">
           <Field label="Tipo">
             <Select value={tipo} onChange={(e) => setTipo(e.target.value as ConceptoTipo)}>
-              <option value="utilidad_partner">Utilidad partner</option>
-              <option value="utilidad_gg">Utilidad GG</option>
-              <option value="reintegro_gg">Reintegro GG</option>
+              <option value="utilidad_partner">Utilidad 50% · partner (ganancia)</option>
+              <option value="utilidad_gg">Utilidad 50% · GG (ganancia)</option>
+              <option value="reintegro_gg">Reembolso de costos a GG (no es ganancia)</option>
               <option value="otro">Otro</option>
             </Select>
           </Field>

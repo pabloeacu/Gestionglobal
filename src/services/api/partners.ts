@@ -591,23 +591,11 @@ export async function anularRendicion(
   return ok(data as string);
 }
 
-export async function marcarRendicionPagada(
-  id: string,
-  comprobanteId?: string | null,
-): Promise<ApiResponse<PartnerRendicionRow>> {
-  const patch: Database['public']['Tables']['partner_rendiciones']['Update'] = {
-    estado: 'pagada',
-  };
-  if (comprobanteId !== undefined) patch.comprobante_id = comprobanteId;
-  const { data, error } = await supabase
-    .from('partner_rendiciones')
-    .update(patch)
-    .eq('id', id)
-    .select()
-    .single();
-  if (error) return fail('PREND_PAGADA', error.message, error);
-  return ok(data);
-}
+// DGG-295 F2 · El estado 'pagada' ahora lo deriva la máquina de estados
+// (partner_rendicion_recompute_estado) a partir de los pagos reales. Se retiró
+// marcarRendicionPagada() (UPDATE directo que seteaba estado='pagada' salteando
+// el recompute) — era dead-code sin callers y un riesgo latente de marcar
+// 'pagada' sin pagos asentados.
 
 // ============================================================================
 // Listado rendiciones
@@ -896,6 +884,41 @@ export async function getLiquidacion(
     pagos: ((j.pagos ?? []) as unknown[]).map(mapPago),
     total_conceptos: Number(j.total_conceptos ?? 0),
     total_pagado: Number(j.total_pagado ?? 0),
+  });
+}
+
+// DGG-295 · Invariante de cierre "la caja del partner debería proyectar $0".
+// CHECK informativo (no candado): se muestra en el panel de liquidación.
+export interface CierreCheck {
+  sin_caja: boolean;
+  caja_snapshot: number | null;
+  caja_viva: number | null;
+  conceptos_total: number;
+  pagado_total: number;
+  pendiente: number;
+  pendiente_gg: number;
+  caja_proyectada_post: number | null;
+  ok_cierre: boolean | null;
+}
+
+export async function getCierreCheck(
+  rendicionId: string,
+): Promise<ApiResponse<CierreCheck>> {
+  const { data, error } = await partnerRawRpc()('partner_rendicion_cierre_check', {
+    p_rendicion_id: rendicionId,
+  });
+  if (error) return fail('PREND_CIERRE_CHECK', error.message, error);
+  const j = (data ?? {}) as Record<string, unknown>;
+  return ok({
+    sin_caja: Boolean(j.sin_caja),
+    caja_snapshot: j.caja_snapshot == null ? null : Number(j.caja_snapshot),
+    caja_viva: j.caja_viva == null ? null : Number(j.caja_viva),
+    conceptos_total: Number(j.conceptos_total ?? 0),
+    pagado_total: Number(j.pagado_total ?? 0),
+    pendiente: Number(j.pendiente ?? 0),
+    pendiente_gg: Number(j.pendiente_gg ?? 0),
+    caja_proyectada_post: j.caja_proyectada_post == null ? null : Number(j.caja_proyectada_post),
+    ok_cierre: j.ok_cierre == null ? null : Boolean(j.ok_cierre),
   });
 }
 

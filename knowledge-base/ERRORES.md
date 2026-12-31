@@ -9040,3 +9040,37 @@ moderar→gestoria · borrar→origen+usuario NULL.
   sin cota superior). Decisión de scope deliberada (los pagos de liquidación suelen ser post-cierre; funciona
   para FunPlata = retiros del 30-dic). Si Pablo quiere cubrir adelantos previos al período, ampliar la ventana.
   No bloqueante, documentado en el comentario de la mig 0822.
+
+## E-GG-391 · Semilla de reembolso con modelo equivocado → rendición mal etiquetada "pagada" + fan-out de `pagada_parcial`
+- **Síntoma:** la rendición de FundPlata (`861fd55c`) figuraba **`pagada`** con pendiente $0, pero
+  la caja bancaria del partner tenía **$4.513.688,46 sin distribuir**. Pablo lo detectó: "esa
+  rendición no está pagada, está pagada parcialmente". El concepto "Reintegro" se había cargado a
+  $5.000.000 (un *"pago a cuenta"*) cuando el reembolso real a GG era **$9.513.688,46**.
+- **Causa raíz (dos capas):**
+  1. **Modelo de semilla equivocado para esta alianza.** `partner_rendicion_conceptos_seed` (0821)
+     sugería `reintegro_gg = cost_brutos − cost_atrib`, que asume que el partner financió su 50% de
+     los costos. FALSO en la JV GG↔FundPlata: FundPlata sólo aporta la habilitación del certificado
+     y **GG costea TODO**. Toda la facturación entra a la caja del partner; al cerrar, esa caja debe
+     quedar en $0 = utilidad 50/50 + **devolución a GG de los costos que GG financió**. El reembolso
+     correcto = `saldo_caja_snapshot − util_partner − util_gg`. Como el seed sugería mal, JL corrigió
+     a mano a un parcial ($5M) y el estado quedó "pagada" (recompute compara pagado vs conceptos, no
+     "¿la caja quedó en $0?").
+  2. **Fan-out de `pagada_parcial` (barrido §6 2-bis a).** Al corregir 861 a `pagada_parcial`
+     (estado introducido en 0821), varios lectores PRE-EXISTENTES enumeraban los estados como
+     `('cerrada','pagada')` y **omitían `pagada_parcial`** → el bloque "Resumen en totales (100%)"
+     (¡el que motivó DGG-295!) se **auto-ocultaba** en portal y gerencia, y el aviso de anulación
+     de comprobante no disparaba para paquetes en liquidación parcial. Regresión silenciosa que
+     cualquier rendición dispararía al registrar su 1er pago parcial.
+- **Fix (migs 0824 + 0825):** (a) semilla corregida al modelo caja-cero (`snapshot − utilidades`,
+  fallback `cost_br−cost_atr` si no hay caja) + rótulos que distinguen **devolución de capital**
+  (reembolso, no es ganancia) de **utilidad** (ganancia 50/50); (b) corrección del 861 (reembolso
+  $9.513.688,46 → `pagada_parcial`, pendiente = $4.513.688,46 = saldo de caja; snapshot backfill
+  $22.568.000); (c) `partner_rendicion_cierre_check` = invariante "la caja debería proyectar $0"
+  (CHECK informativo, no candado — decisión de Pablo); (d) fan-out: `PartnerDetailPage` +
+  `PartnerPortalPage` + `anular_comprobante_preview` ahora incluyen `pagada_parcial`; el portal
+  mapea el estado con `RENDICION_ESTADO_LABEL/_BADGE` (antes mostraba "Pagada_parcial"/"Cancelada"
+  crudos); dead-code `marcarRendicionPagada` (0 callers, salteaba el recompute) retirado.
+- **Prevención:** semilla de liquidación basada en CAJA, no en devengado; al agregar un estado a una
+  máquina de estados, `grep` TODOS los lectores que enumeran estados (regla §6 2-bis a) antes de
+  cerrar. El devengado NO se tocó (invariante duro verificado e2e: atribuciones/neto/sábana intactos).
+- **Fecha / módulo:** 2026-12-31 · partners / liquidación de rendición (DGG-295 Fase 1).
