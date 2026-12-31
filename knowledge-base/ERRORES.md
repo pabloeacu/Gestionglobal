@@ -8897,3 +8897,31 @@ moderar→gestoria · borrar→origen+usuario NULL.
   también debe capturarse en PDF, la rama PDF usa estilos inline fijos (independientes del viewport), nunca media
   queries. §6-b (fan-out del cambio al motor compartido) + prueba en vivo con el PDF REAL, no sólo estimación de alturas.
 - **Fecha / módulo:** 2026-12-30 · DGG-295 · `src/lib/reportPdf.ts` + `ReportPdfTemplate.tsx` + `RendicionTotales.tsx`.
+
+### E-GG-379 · La cifra del NETO se recortaba contra el anillo de la dona (pantalla y PDF)
+- **Caso (DGG-295, retoque pedido por Pablo):** la dona Ingresos/Costos de `RendicionDevengado` mostraba el NETO
+  en el centro con fuente FIJA (14px) en un hueco chico (viewBox 132, stroke 18). Con importes largos (ej.
+  `$ 6.527.155,77`, 14 glifos) el texto tocaba/cruzaba el anillo → el "$" y los últimos dígitos se veían cortados.
+  El SVG no recorta el texto, pero visualmente colisiona con el stroke del anillo.
+- **Fix:** hueco más amplio (viewBox 150, cx/cy 75, r 58, strokeWidth 14) + fuente del NETO ADAPTADA al largo de la
+  cifra (`length>=13 → 12px`, `>=10 → 14px`, else 16px) + `tabular-nums`. El importe queda centrado con margen al
+  anillo para montos de hasta 8 cifras. Verificado en vivo (pantalla) y en el PDF real.
+- **Prevención:** cualquier texto dentro de un donut/gauge SVG escala según su largo máximo esperado, nunca fuente
+  fija; el hueco se dimensiona para el peor caso (millones con centavos). §6-e (coherencia display).
+- **Fecha / módulo:** 2026-12-30 · DGG-295 · `src/modules/partners/components/RendicionDevengado.tsx`.
+
+### E-GG-380 · Filas del detalle del PDF se recortaban contra el borde A4 (multilínea a 28/pág)
+- **Caso (DGG-295, reportado por Pablo — "hay filas que salen cortadas, en el final resulta por demás relevante"):**
+  `generateReportPdf` paginaba el detalle a 28 filas/pág fijas. Las filas de la rendición son multilínea (costos:
+  `Obligación · proveedor · concepto · USD/TC · estado`; ingresos ahora `alumno · curso` — ver retoque), ~2–3
+  líneas (~44–60px) vs la estimación de ~30px/fila del tope de 28. Las páginas de costos (al final) desbordaban el
+  alto A4 fijo (`overflow:hidden`) → la última fila de cada página quedaba cortada, justo las líneas más relevantes
+  (Gestión Global $5M, Supabase, honorarios).
+- **Fix (aditivo):** nueva opción `generateReportPdf({ rowsPerPage })`; la rendición pasa `18` (holgado para filas
+  de 2–3 líneas). Los otros 14 reportes (filas de 1 línea) siguen en el default 28 → sin regresión. Verificado en el
+  PDF real de 21 páginas: páginas de costos (18 filas de 2 líneas) y la última página renderizan TODAS las filas
+  completas, con margen al pie.
+- **Prevención:** `rowsPerPage` se baja cuando el detalle tiene celdas multilínea de altura variable; no asumir que
+  el tope default (calibrado para 1 línea) sirve para filas que envuelven. §6-b (fan-out del cambio) + prueba con el
+  PDF REAL mirando el borde inferior de las páginas densas, no sólo la primera.
+- **Fecha / módulo:** 2026-12-30 · DGG-295 · `src/lib/reportPdf.ts` + `RendicionDetailPage.tsx`.

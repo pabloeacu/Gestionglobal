@@ -10418,3 +10418,31 @@ tie-out exacto). EJERCITAR e2e N/A (frontend puro, sin RPC/trigger nuevo) — de
 vivo (Vercel, gerente): desktop + **PDF real de 14 páginas sin recorte** + mobile (grillas apiladas) +
 consola limpia. "El mismo número en todas las superficies" verificado (neto = columna GENERATED).
 Build limpio. Commits 950707e + 16d63d0. Sin migración, sin regen de types.
+
+**Retoques (2026-12-30, pedidos por Pablo sobre el 1er envío a FunPlata — commit 3750031):**
+1. **El 100% ENCABEZA.** En pantalla (gerencia) y en el PDF, el "Resumen del período · en totales (100%)"
+   + costos por rubro van PRIMERO; la exposición al 50% (KPIs atribuidos, card de resumen, devengado) va
+   debajo. PDF: pág.1 = totales 100% + rubros, pág.2 = KPIs(50%) + devengado. Nuevo `summaryKpisPageIndex`
+   en `generateReportPdf` (los KPIs atribuidos son al 50% → van en la pág.2, no en la pág.1 que es 100%).
+2. **Detalle de ingresos legible.** Antes "X 6 · $360000" (tipo+nº+total). Ahora `apellido/nombre del alumno
+   (receptor_razon_social) · tipo de curso (descripción del ítem, = el trámite)` vía `items_comprobantes`
+   en `listAtribuciones`. Fallback al identificador si el comprobante no trae receptor/ítem. RLS: el gerente
+   lee `items_comprobantes` (policy is_staff), verificado. El clasificador de rubros NO se afecta (los costos
+   usan `egreso_resumen`, no `comprobante_resumen`) → tie-out de rubros intacto.
+3. **Dona legible** (E-GG-379): hueco más amplio + fuente del NETO adaptada al largo → no se recorta.
+4. **Filas del PDF no se cortan** (E-GG-380): `rowsPerPage=18` para el detalle multilínea; otros 14 reportes
+   siguen en 28.
+5. **Íconos lucide por tipo:** `ArrowDownCircle` verde (ingreso) / `ArrowUpCircle` rojo (costo), en la columna
+   del PDF y en los headers de grupo de la grilla de pantalla.
+6. **Referencias alineadas con su color** (flex/align-center en costos-por-rubro + legend pagado/pendiente).
+7. **Portal del partner (JL): resumen en totales (100%) COLAPSABLE** (colapsado por defecto, no ensucia la
+   vista diaria; expande on-demand). `RendicionTotales` acepta un objeto mínimo (Pick de 3 campos) para
+   alimentarse del `PartnerRendicionResumen` del portal (`neto = ing_atribuidos − cost_atribuidos`). Card
+   "Tu parte · 50%".
+8. **Centavos:** Pablo confirmó DEJAR como está (FunPlata = neto exacto / GG absorbe el residuo de 15c).
+
+Cierre: build limpio + fan-out de `comprobante_resumen` auditado (2 tablas de pantalla + PDF + clasificador
+de costos — ninguno se rompe con el string más largo). QA en vivo (Vercel): PDF real de **21 páginas**
+(pág.1 totales+rubros 100%, pág.2 KPIs+devengado 50%, detalle desde pág.3 con íconos + alumno·curso, SIN
+recortes en las páginas de costos del final) + dona legible + portal colapsable como partner (role-swap de
+QA sobre la cuenta de Pablo, restaurada exacta) desktop y mobile + consola limpia.
