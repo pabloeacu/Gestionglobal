@@ -27,6 +27,7 @@ import { RendicionResumenCard } from '../components/RendicionResumenCard';
 import { RendicionDevengado } from '../components/RendicionDevengado';
 import { RendicionTotales } from '../components/RendicionTotales';
 import { RendicionCostosRubro } from '../components/RendicionCostosRubro';
+import { RendicionCajaPanel } from '../components/RendicionCajaPanel';
 import {
   getRendicion,
   getRendicionResumenPago,
@@ -384,6 +385,9 @@ export function RendicionDetailPage() {
       {resumenPago && resumenPago.costos_atribuidos > 0 && (
         <RendicionDevengado resumen={resumenPago} />
       )}
+
+      {/* DGG-295 F2 · caja del partner: foto del saldo al cierre + evolución + corte */}
+      <RendicionCajaPanel rendicion={rendicion} partner={partner} />
 
       {/* Detalle de atribuciones agrupado */}
       <section className="space-y-4">

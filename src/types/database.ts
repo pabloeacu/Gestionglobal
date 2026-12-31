@@ -5874,6 +5874,7 @@ export type Database = {
           origen: string
           partner_id_atribucion: string | null
           referencia: string | null
+          rendicion_id: string | null
           revertido_at: string | null
           tipo: string
           transferencia_pair_id: string | null
@@ -5905,6 +5906,7 @@ export type Database = {
           origen?: string
           partner_id_atribucion?: string | null
           referencia?: string | null
+          rendicion_id?: string | null
           revertido_at?: string | null
           tipo: string
           transferencia_pair_id?: string | null
@@ -5935,6 +5937,7 @@ export type Database = {
           origen?: string
           partner_id_atribucion?: string | null
           referencia?: string | null
+          rendicion_id?: string | null
           revertido_at?: string | null
           tipo?: string
           transferencia_pair_id?: string | null
@@ -6023,6 +6026,13 @@ export type Database = {
             columns: ["partner_id_atribucion"]
             isOneToOne: false
             referencedRelation: "partners"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "movimientos_rendicion_id_fkey"
+            columns: ["rendicion_id"]
+            isOneToOne: false
+            referencedRelation: "partner_rendiciones"
             referencedColumns: ["id"]
           },
         ]
@@ -6606,6 +6616,9 @@ export type Database = {
           partner_id: string
           periodo_desde: string
           periodo_hasta: string
+          saldo_caja_snapshot: number | null
+          saldo_caja_snapshot_at: string | null
+          saldo_caja_snapshot_caja_id: string | null
           total_costos_atribuidos: number
           total_costos_brutos: number
           total_ingresos_atribuidos: number
@@ -6629,6 +6642,9 @@ export type Database = {
           partner_id: string
           periodo_desde: string
           periodo_hasta: string
+          saldo_caja_snapshot?: number | null
+          saldo_caja_snapshot_at?: string | null
+          saldo_caja_snapshot_caja_id?: string | null
           total_costos_atribuidos?: number
           total_costos_brutos?: number
           total_ingresos_atribuidos?: number
@@ -6651,6 +6667,9 @@ export type Database = {
           partner_id?: string
           periodo_desde?: string
           periodo_hasta?: string
+          saldo_caja_snapshot?: number | null
+          saldo_caja_snapshot_at?: string | null
+          saldo_caja_snapshot_caja_id?: string | null
           total_costos_atribuidos?: number
           total_costos_brutos?: number
           total_ingresos_atribuidos?: number
@@ -6700,11 +6719,26 @@ export type Database = {
             referencedRelation: "partners"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "partner_rendiciones_saldo_caja_snapshot_caja_id_fkey"
+            columns: ["saldo_caja_snapshot_caja_id"]
+            isOneToOne: false
+            referencedRelation: "cajas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partner_rendiciones_saldo_caja_snapshot_caja_id_fkey"
+            columns: ["saldo_caja_snapshot_caja_id"]
+            isOneToOne: false
+            referencedRelation: "cajas_con_saldo"
+            referencedColumns: ["caja_id"]
+          },
         ]
       }
       partners: {
         Row: {
           activo: boolean
+          caja_id: string | null
           condicion_iva: string | null
           created_at: string
           created_by: string | null
@@ -6722,6 +6756,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           activo?: boolean
+          caja_id?: string | null
           condicion_iva?: string | null
           created_at?: string
           created_by?: string | null
@@ -6738,6 +6773,7 @@ export type Database = {
         }
         Update: {
           activo?: boolean
+          caja_id?: string | null
           condicion_iva?: string | null
           created_at?: string
           created_by?: string | null
@@ -6753,6 +6789,20 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "partners_caja_id_fkey"
+            columns: ["caja_id"]
+            isOneToOne: false
+            referencedRelation: "cajas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "partners_caja_id_fkey"
+            columns: ["caja_id"]
+            isOneToOne: false
+            referencedRelation: "cajas_con_saldo"
+            referencedColumns: ["caja_id"]
+          },
           {
             foreignKeyName: "partners_created_by_fkey"
             columns: ["created_by"]
@@ -11642,6 +11692,30 @@ export type Database = {
       fz_caja_eliminar: { Args: { p_caja_id: string }; Returns: string }
       fz_caja_marcar_default: { Args: { p_caja_id: string }; Returns: string }
       fz_caja_reactivar: { Args: { p_caja_id: string }; Returns: undefined }
+      fz_caja_saldo_evolutivo: {
+        Args: {
+          p_caja_id: string
+          p_fecha_desde?: string
+          p_fecha_hasta?: string
+          p_limit?: number
+        }
+        Returns: {
+          descripcion: string
+          estado: string
+          fecha: string
+          id: string
+          monto: number
+          origen: string
+          referencia: string
+          rendicion_id: string
+          revertido_at: string
+          saldo_running: number
+          signo: number
+          tipo: string
+          total_count: number
+          transferencia_pair_id: string
+        }[]
+      }
       fz_categoria_actualizar: {
         Args: {
           p_categoria_id: string

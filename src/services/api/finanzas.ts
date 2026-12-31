@@ -86,6 +86,65 @@ export async function getCajasConSaldo(): Promise<ApiResponse<CajaConSaldoRow[]>
   }
 }
 
+// DGG-295 F2 · evolución del saldo de una caja (running balance por movimiento),
+// calculada sobre toda la historia (excluye anulados → coincide con cajas_con_saldo).
+// Sólo lectura, staff-only. Aditiva: NO toca fz_listar_movimientos.
+export interface CajaEvolucionRow {
+  id: string;
+  fecha: string;
+  tipo: 'ingreso' | 'egreso' | 'transferencia_in' | 'transferencia_out';
+  monto: number;
+  signo: number;
+  saldo_running: number;
+  descripcion: string | null;
+  referencia: string | null;
+  estado: string;
+  origen: string;
+  rendicion_id: string | null;
+  revertido_at: string | null;
+  transferencia_pair_id: string | null;
+  total_count: number;
+}
+
+export async function getCajaSaldoEvolutivo(
+  cajaId: string,
+  opts: { desde?: string | null; hasta?: string | null; limit?: number } = {},
+): Promise<ApiResponse<CajaEvolucionRow[]>> {
+  const args = {
+    p_caja_id: cajaId,
+    p_fecha_desde: opts.desde ?? null,
+    p_fecha_hasta: opts.hasta ?? null,
+    p_limit: opts.limit ?? 500,
+  } as Record<string, unknown>;
+  // raw-rpc: los types regenerados pueden no conocer la RPC nueva todavía.
+  const rpc = (supabase.rpc as unknown as (
+    n: string,
+    a?: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: { message: string } | null }>);
+  const { data, error } = await rpc.call(supabase, 'fz_caja_saldo_evolutivo', args);
+  if (error) return fail('CAJA_EVOLUTIVO', error.message, error);
+  const rows = ((data ?? []) as unknown[]).map((r) => {
+    const o = r as Record<string, unknown>;
+    return {
+      id: String(o.id),
+      fecha: String(o.fecha),
+      tipo: o.tipo as CajaEvolucionRow['tipo'],
+      monto: Number(o.monto ?? 0),
+      signo: Number(o.signo ?? 0),
+      saldo_running: Number(o.saldo_running ?? 0),
+      descripcion: (o.descripcion as string | null) ?? null,
+      referencia: (o.referencia as string | null) ?? null,
+      estado: String(o.estado),
+      origen: String(o.origen),
+      rendicion_id: (o.rendicion_id as string | null) ?? null,
+      revertido_at: (o.revertido_at as string | null) ?? null,
+      transferencia_pair_id: (o.transferencia_pair_id as string | null) ?? null,
+      total_count: Number(o.total_count ?? 0),
+    } satisfies CajaEvolucionRow;
+  });
+  return ok(rows);
+}
+
 export async function getCaja(id: string): Promise<ApiResponse<CajaRow>> {
   try {
     const { data, error } = await supabase

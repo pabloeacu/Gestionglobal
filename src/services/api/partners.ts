@@ -300,6 +300,8 @@ export interface CrearPartnerInput {
   telefono?: string | null;
   domicilio?: string | null;
   observaciones?: string | null;
+  // DGG-295 F2 · caja bancaria del partner (de donde se drena la liquidación).
+  caja_id?: string | null;
 }
 
 export async function crearPartner(
@@ -316,7 +318,8 @@ export async function crearPartner(
       telefono: input.telefono ?? null,
       domicilio: input.domicilio ?? null,
       observaciones: input.observaciones ?? null,
-    })
+      caja_id: input.caja_id ?? null,
+    } as PartnerInsert)
     .select()
     .single();
   if (error) return fail('PARTNER_CREATE', error.message, error);
@@ -331,6 +334,8 @@ export type ActualizarPartnerPatch = Partial<{
   telefono: string | null;
   domicilio: string | null;
   observaciones: string | null;
+  // DGG-295 F2 · caja bancaria del partner.
+  caja_id: string | null;
 }>;
 
 export async function actualizarPartner(

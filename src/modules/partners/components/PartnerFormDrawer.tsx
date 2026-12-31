@@ -18,6 +18,7 @@ import {
   type CondicionIva,
   type PartnerRow,
 } from '@/services/api/partners';
+import { getCajasConSaldo, type CajaConSaldoRow } from '@/services/api/finanzas';
 import { humanizeError } from '@/lib/errors';
 
 interface Props {
@@ -43,7 +44,19 @@ export function PartnerFormDrawer({
   const [telefono, setTelefono] = useState('');
   const [domicilio, setDomicilio] = useState('');
   const [observaciones, setObservaciones] = useState('');
+  // DGG-295 F2 · caja bancaria del partner (de donde se drena la liquidación).
+  const [cajaId, setCajaId] = useState('');
+  const [cajas, setCajas] = useState<CajaConSaldoRow[]>([]);
   const [saving, setSaving] = useState(false);
+
+  // Cargar cajas disponibles (activas) una vez abierto el drawer.
+  useEffect(() => {
+    if (!open) return;
+    void (async () => {
+      const res = await getCajasConSaldo();
+      if (res.ok) setCajas(res.data.filter((c) => c.activo));
+    })();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -56,6 +69,7 @@ export function PartnerFormDrawer({
       setTelefono(editing.telefono ?? '');
       setDomicilio(editing.domicilio ?? '');
       setObservaciones(editing.observaciones ?? '');
+      setCajaId(editing.caja_id ?? '');
     } else {
       setSlug('');
       setNombreLegal('');
@@ -65,6 +79,7 @@ export function PartnerFormDrawer({
       setTelefono('');
       setDomicilio('');
       setObservaciones('');
+      setCajaId('');
     }
   }, [open, editing]);
 
@@ -108,6 +123,7 @@ export function PartnerFormDrawer({
         telefono: telefono.trim() || null,
         domicilio: domicilio.trim() || null,
         observaciones: observaciones.trim() || null,
+        caja_id: cajaId || null,
       });
       setSaving(false);
       if (!res.ok) {
@@ -129,6 +145,7 @@ export function PartnerFormDrawer({
       telefono: telefono.trim() || null,
       domicilio: domicilio.trim() || null,
       observaciones: observaciones.trim() || null,
+      caja_id: cajaId || null,
     });
     setSaving(false);
     if (!res.ok) {
@@ -228,6 +245,22 @@ export function PartnerFormDrawer({
             value={domicilio}
             onChange={(e) => setDomicilio(e.target.value)}
           />
+        </Field>
+
+        {/* DGG-295 F2 · caja bancaria del partner (liquidación) */}
+        <Field label="Caja bancaria (liquidación)">
+          <Select value={cajaId} onChange={(e) => setCajaId(e.target.value)}>
+            <option value="">— Sin vincular —</option>
+            {cajas.map((c) => (
+              <option key={c.caja_id} value={c.caja_id}>
+                {c.nombre}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 text-[11px] text-brand-muted">
+            De esta caja se descuentan los pagos de la liquidación. Al cerrar una
+            rendición se congela una foto de su saldo.
+          </p>
         </Field>
 
         <Field label="Observaciones">
