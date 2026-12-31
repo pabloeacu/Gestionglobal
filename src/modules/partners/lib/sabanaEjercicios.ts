@@ -67,7 +67,7 @@ export function buildEjercicios(
     // todos estos casos (verificado §6, E-GG-393): el orden global del RPC es ASC por fecha y
     // el índice de bucket es monótono en la fecha → cada bucket es un tramo contiguo del saldo
     // corrido. Lo único laxo es la ETIQUETA del período en esos bordes; para rendiciones
-    // consecutivas (el caso real, p.ej. FunPlata desde 2026-07-01) no se dispara.
+    // consecutivas (el caso real, p.ej. FundPlata desde 2026-07-01) no se dispara.
     const p = sorted.find((pp) => d10(pp.hasta) >= f);
     byKey.get(p ? p.id : '__curso__')!.push(l);
   }

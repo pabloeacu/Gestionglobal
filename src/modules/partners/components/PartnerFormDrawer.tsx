@@ -194,7 +194,7 @@ export function PartnerFormDrawer({
             <Input
               value={nombreLegal}
               onChange={(e) => setNombreLegal(e.target.value)}
-              placeholder="Funplata S.A."
+              placeholder="Razón social S.A."
             />
           </Field>
         </div>
