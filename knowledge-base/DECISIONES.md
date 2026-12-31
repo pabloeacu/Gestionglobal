@@ -10381,3 +10381,40 @@ fidelidad+seguridad+R16/R17 · C coherencia+bordes) + EJERCITAR e2e `BEGIN/synth
 ROLLBACK` (bloqueo de detección con control cerrable, red de seguridad del barrido, trigger de campanita
 por barrido y por moderación manual). R16 (0 overloads) / R17 (trigger SECDEF) / R18 (e2e real) limpios;
 texto cliente-facing con acentos verificado en vivo (parity repo↔prod). Build limpio. Migs 0818+0819.
+
+## DGG-295 — Rendición del partner: resumen en totales (100%) + costos por rubro, aditivo (2026-12-30)
+Pedido de Pablo (FunPlata, primera rendición enviada; "gratamente sorprendido"): sumar cuadros que
+expresen los TOTALES, no sólo los parciales al 50%. Explicó el modelo: FunPlata aporta sólo la
+habilitación; GG pone todo el resto; se reparte la UTILIDAD = ingresos − costos al 50%. Restricción
+dura y repetida: **100% aditivo — bajo ningún punto cambia la lógica contable/financiera/patrimonial ni
+los asientos.**
+1. **Cero cambio contable (frontend puro).** `partner_rendiciones` YA guarda `total_ingresos_brutos`/
+   `total_costos_brutos` (100%) y `neto` (columna GENERATED = ing_atrib−cos_atrib); el resumen devengado
+   ya expone pagado/pendiente bruto. Todos los cuadros nuevos derivan de esos campos. Sin migración.
+2. **Qué se agregó** (pantalla + PDF que recibe el partner): `RendicionTotales.tsx` = "Resumen en totales
+   (100%) + puente de utilidad" (Total ingresos − Total costos = Utilidad; barra "cómo se compone cada
+   $100"; reparto 50/50 = FunPlata `neto` / GG = utilidad−neto; línea "GG ya desembolsó X / adeuda Y").
+   `RendicionCostosRubro.tsx` = composición de costos por rubro vía clasificador transparente
+   (`rubroCosto.ts`). Lo pre-existente (tablas 50%, devengado, dona, barra pagado/pendiente) intacto.
+3. **Motor PDF (aditivo): `summaryPages`.** La auditoría §6 destapó que los 4 bloques NO entran en la
+   única página de `headerExtra` (A4 `overflow:hidden` → recorte, E-GG-378). Se agregó
+   `generateReportPdf({ summaryPages })` + flag `isSummary` en `ReportPdfTemplate`: páginas-resumen
+   dedicadas antes del detalle (rendición: pág.1=KPIs+totales, pág.2=devengado+rubros, detalle desde
+   pág.3). Los otros 14 consumidores no pasan `summaryPages` → comportamiento idéntico (regresión = 0,
+   verificado agente B). Grilla de cards responsive sólo en `variant='screen'` (el PDF mantiene grilla
+   inline fija porque las media queries siguen al viewport, no al contenedor 794px).
+4. **Nuance de redondeo (decisión, flaggeada a Pablo).** FunPlata $6.527.155,77 vs GG $6.527.155,92
+   difieren 15c porque los atribuidos redondean por línea. Se eligió FunPlata = `neto` EXACTO (igual al
+   "Neto a rendir" y consistente en todas las superficies) y GG = utilidad − neto (absorbe el residuo).
+   Es lo contable-correcto; pendiente confirmar si Pablo prefiere mostrarlos iguales con nota de residuo.
+5. **Fase 2 (pateada por acuerdo con Pablo):** saldo inicial del período + fotografía contable de cierre,
+   y modal de "instructivos de transferencia" (campos nº/texto opcionales pre-cargados desde la rendición,
+   editables por JL, con toggle por campo de si aparecen en el render). Orden mandado: optimizar la
+   rendición primero (Fase 1), cierres de período y registros contables después (Fase 2).
+
+**Cierre §6 (ineludible):** doble auditoría = 3 agentes REVISAR (A correctitud+tie-out · B regresión del
+motor PDF + overflow · C clasificación de rubros contra datos reales: 122/122 líneas, 0 en "otros",
+tie-out exacto). EJERCITAR e2e N/A (frontend puro, sin RPC/trigger nuevo) — declarado explícito. QA en
+vivo (Vercel, gerente): desktop + **PDF real de 14 páginas sin recorte** + mobile (grillas apiladas) +
+consola limpia. "El mismo número en todas las superficies" verificado (neto = columna GENERATED).
+Build limpio. Commits 950707e + 16d63d0. Sin migración, sin regen de types.

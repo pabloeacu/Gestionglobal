@@ -8873,3 +8873,27 @@ moderar→gestoria · borrar→origen+usuario NULL.
   RESUELVE en todas las transiciones de salida; un AFTER INSERT sin su contraparte de resolución deja
   badges colgados. §6-a/§6-e.
 - **Fecha / módulo:** 2026-12-30 · DGG-294 p2 · mig 0819 · trigger `trg_tracking_gestor_avance_notif_resolver`.
+
+### E-GG-378 · El PDF de rendición recorta la hoja-resumen cuando `headerExtra` apila varios cuadros (detectado en auditoría, pre-merge)
+- **Caso (DGG-295, auditoría §6 agente B — atrapado antes de desplegar):** `generateReportPdf` sólo renderiza
+  `headerExtra` en la página 1, y `ReportPdfTemplate` es una hoja A4 de alto FIJO (1123px) con `overflow:hidden`.
+  Al sumar a la rendición 4 cuadros en `headerExtra` (KPIs + totales 100% + devengado + costos por rubro ≈ 1300px
+  de contenido en ~1059px útiles), el footer ("Página 1 de N") y el fondo del último cuadro quedaban **recortados**
+  por el `overflow:hidden`, sin aviso. El `flex:1` de la tabla vacía no encoge el contenido content-sized → no hay
+  forma de que entre en una sola página.
+- **Fix (aditivo, sin tocar los otros 14 reportes):** nueva opción `generateReportPdf({ summaryPages: ReactNode[] })`
+  + flag `isSummary` en `ReportPdfTemplate` (oculta la tabla y su empty-state). Cada nodo = una página A4 dedicada
+  ANTES del detalle; los KPIs sólo en la primera. La rendición pasa 2 páginas-resumen (pág.1 KPIs+totales, pág.2
+  devengado+rubros) y el detalle arranca en la pág.3. Los consumidores que no pasan `summaryPages` conservan el
+  comportamiento histórico EXACTO (verificado: la rama que oculta la tabla es inalcanzable con `firstPageRows=28`,
+  y el empty-state "No hay datos" sigue apareciendo en un reporte realmente vacío). Verificado en vivo: PDF real de
+  14 páginas, pág.1 y 2 sin recorte, footer "Página X de 14" correcto.
+- **Sub-fix (mobile):** las grillas de cards del cuadro de totales usaban `repeat(3,1fr)` inline → desbordaban en
+  mobile (la 3ª card se cortaba). Se hicieron responsive (`sm:grid-cols-3/2` de Tailwind) SÓLO en `variant='screen'`;
+  el PDF conserva la grilla inline fija porque las media queries de Tailwind siguen al VIEWPORT (no al contenedor
+  794px) y colapsarían el PDF generado desde un teléfono.
+- **Prevención:** `headerExtra` es UNA sola página de alto fijo con `overflow:hidden`; cualquier resumen que supere
+  ~800px de contenido va por `summaryPages` (N páginas), nunca apilado en `headerExtra`. Para layout responsive que
+  también debe capturarse en PDF, la rama PDF usa estilos inline fijos (independientes del viewport), nunca media
+  queries. §6-b (fan-out del cambio al motor compartido) + prueba en vivo con el PDF REAL, no sólo estimación de alturas.
+- **Fecha / módulo:** 2026-12-30 · DGG-295 · `src/lib/reportPdf.ts` + `ReportPdfTemplate.tsx` + `RendicionTotales.tsx`.
