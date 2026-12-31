@@ -10446,3 +10446,27 @@ de costos — ninguno se rompe con el string más largo). QA en vivo (Vercel): P
 (pág.1 totales+rubros 100%, pág.2 KPIs+devengado 50%, detalle desde pág.3 con íconos + alumno·curso, SIN
 recortes en las páginas de costos del final) + dona legible + portal colapsable como partner (role-swap de
 QA sobre la cuenta de Pablo, restaurada exacta) desktop y mobile + consola limpia.
+
+**Retoques v2 (2026-12-30, commit d896ba9):**
+1. **Dirección de flechas por EFECTO en la rendición** (invierte el retoque #5 de arriba). Pablo:
+   *"La flecha de costo va para abajo porque disminuye. Y la flecha de egreso va para arriba porque es
+   algo que aumenta."* En la **rendición** (labels Ingreso/Costo) la flecha sigue el efecto sobre el
+   resultado: **Ingreso ↑ (ArrowUpCircle, verde, suma) / Costo ↓ (ArrowDownCircle, rojo, resta)** — en la
+   celda Tipo del PDF (`TipoCell`) y en los headers de grupo (`AtribGroup`). **Decisión deliberada de
+   divergencia cross-pantalla:** en **Movimientos/tesorería** (labels Ingreso/Egreso) se DEJA
+   `Egreso ↑` (salida de plata) / `Ingreso ↘` — lógica de CASH, no de P&L. No es inconsistencia: son dos
+   marcos distintos (resultado devengado vs. flujo de caja). **NO "arreglar" la flecha de costo para que
+   apunte arriba** pensando que es un bug — es el pedido explícito (ver R14/R15: paridad y diffs, pero acá
+   la divergencia es intencional y queda documentada).
+2. **Colapsable "Resumen en totales (100%)" en gerencia** (`PartnerDetailPage`, pestaña Resumen de cuenta).
+   Clon exacto del colapsable del portal (retoque #7): colapsado por defecto, alimentado por la última
+   rendición cerrada/pagada (`rendTotales` useMemo sobre `rendiciones`). A diferencia del portal
+   (`partnerNombre="Tu parte"`), gerencia pasa `partnerNombre={partner.nombre_legal}` → muestra
+   "FundPlata · 50%". `RendicionListItem` extiende el Row completo (trae brutos + `neto`), así que la fila
+   va directa a `RendicionTotales` sin construir objeto mínimo.
+
+Cierre v2: build+tsc limpio. QA en vivo (Vercel, gerente): colapsable gerencia expande con totales 100%
+($23.568.000 − $10.513.688,31 = $13.054.311,69) + reparto FundPlata/GG $6.527.155,77/$6.527.155,92 idéntico
+al portal; flechas rendición Ingresos ↑ verde / Costos ↓ ámbar verificadas por zoom; consola limpia; mobile
+(colapsable presente y expandible; grid de RendicionTotales ya validado en 16d63d0). Sin migración, sin
+regen de types.
