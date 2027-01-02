@@ -263,14 +263,15 @@ encendida. El canal de aviso elegido por Pablo es **email**.)*
 
 ## 7. Historial de referencia (lo ya cargado)
 
-Hasta nov/2026 todo **pagado** (saldo 0). **Diciembre 2026: Supabase YA cargada** (28/12/2026 ·
-US$ 53,71 · TC 1.655 · $88.890,05 · impaga · 50% FundPlata · id `2a04f39b-20dc-4c5f-a437-a7bd0c5dea01`).
-**Pendientes de diciembre: Vercel y Google** (Pablo pasa los montos). `fecha 2026-12-31`,
-`vencimiento 2027-01-10`.
+Hasta nov/2026 todo **pagado** (saldo 0). **Diciembre 2026: Supabase cargada** (28/12/2026 ·
+US$ 53,71 · TC 1.655 · $88.890,05 · impaga · 50% FundPlata · id `2a04f39b-20dc-4c5f-a437-a7bd0c5dea01`)
+y **Google cargada** (02/01/2027 · US$ 17,34 · TC 1.655 · $28.697,70 · impaga · sin partner ·
+`Venc. 01/2027` · obs. N° comprobante **pendiente** · id `68c91db8-f41d-4cff-ab72-8a111c420023`).
+**Pendiente de diciembre: Vercel** (Pablo pasa el monto). `fecha 2026-12-31`, `vencimiento 2027-01-10`.
 
 | Proveedor | Desde | Ciclos cargados | USD (ref.) | Observación |
 |---|---|---|---|---|
-| Google (correo) | ago/2026 | ago, sep, oct, nov | 16,80 | débito automático; venc. día 10; N° comprobante; **sin partner** |
+| Google (correo) | ago/2026 | ago, sep, oct, nov, **dic** | 16,80 | débito automático; venc. día 10; N° comprobante; **sin partner** |
 | Supabase | oct/2026 | oct, nov, **dic** | 55 | venc. día 10; **50% FundPlata** |
 | Vercel | oct/2026 | oct, nov | 32 | venc. día 10; **50% FundPlata** |
 
